@@ -1,0 +1,30 @@
+{
+  "name": "memories-monorepo",
+  "version": "1.0.0",
+  "private": true,
+  "workspaces": [
+    "packages/*"
+  ],
+  "scripts": {
+    "dev": "pnpm --filter app dev",
+    "dev:all": "bash scripts/dev-all.sh",
+    "dev:all:parallel": "pnpm --parallel --filter app --filter image-service dev",
+    "build": "pnpm --filter app build",
+    "start": "pnpm --filter app start",
+    "lint": "pnpm -r lint",
+    "type-check": "pnpm -r type-check",
+    "image-service:dev": "pnpm --filter image-service dev",
+    "image-service:build": "pnpm --filter image-service build",
+    "image-service:start": "pnpm --filter image-service start",
+    "kill:ports": "lsof -ti:8080 | xargs kill -9 2>/dev/null; lsof -ti:8081 | xargs kill -9 2>/dev/null; echo 'Ports 8080 and 8081 freed'"
+  },
+  "devDependencies": {
+    "@types/node": "^20.10.0",
+    "typescript": "^5.3.3"
+  },
+  "engines": {
+    "node": ">=18.0.0",
+    "pnpm": ">=8.0.0"
+  }
+}
+
