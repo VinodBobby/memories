@@ -1,3 +1,7 @@
+-- Ensure api schema and search path
+CREATE SCHEMA IF NOT EXISTS api;
+SET search_path TO api, public;
+
 -- Users table (extends auth.users with application-specific data)
 CREATE TABLE IF NOT EXISTS users (
   id UUID PRIMARY KEY REFERENCES auth.users(id) ON DELETE CASCADE,

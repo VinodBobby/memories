@@ -18,6 +18,7 @@ export default function LoginForm() {
     setLoading(true);
 
     try {
+      // Use browser client for login - it handles cookies automatically
       const { data, error } = await auth.auth.signInWithPassword({
         email,
         password,
@@ -30,16 +31,28 @@ export default function LoginForm() {
             'Please check your email and click the confirmation link before signing in. ' +
             'If you did not receive the email, check your spam folder or request a new confirmation email.'
           );
+          setLoading(false);
           return;
         }
         throw error;
       }
 
-      // Wait a moment for session to be established and cookies to be set
+      // Wait for session to be established and cookies to be set
       if (data.session) {
-        // Small delay to ensure cookies are set by Supabase
-        await new Promise((resolve) => setTimeout(resolve, 100));
-        // Force a hard navigation to ensure cookies are set and page reloads
+        // Clear any stale OAuth cookies that might interfere
+        // The auth-token-code-verifier cookie can cause issues
+        document.cookie.split(";").forEach((c) => {
+          const cookieName = c.trim().split("=")[0];
+          if (cookieName.startsWith("sb-") && cookieName.includes("code-verifier")) {
+            document.cookie = `${cookieName}=; expires=Thu, 01 Jan 1970 00:00:00 UTC; path=/;`;
+          }
+        });
+
+        // Refresh the router cache
+        router.refresh();
+        // Give time for cookies to be set by Supabase
+        await new Promise((resolve) => setTimeout(resolve, 500));
+        // Force a full page reload to ensure cookies are sent
         window.location.href = '/galleries';
       } else {
         // Fallback: use router with refresh

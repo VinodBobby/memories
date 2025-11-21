@@ -66,6 +66,7 @@ export default function PhotoGrid({ photos, galleryId }: PhotoGridProps) {
             src={getImageUrl(photo)}
             alt={photo.original_filename}
             fill
+            unoptimized={process.env.NODE_ENV !== 'production'}
             className="object-cover group-hover:scale-105 transition-transform"
             sizes="(max-width: 640px) 100vw, (max-width: 1024px) 50vw, 25vw"
             loading="lazy"

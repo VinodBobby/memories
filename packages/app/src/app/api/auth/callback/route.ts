@@ -2,6 +2,21 @@ import { NextRequest, NextResponse } from 'next/server';
 import { createAuthServer } from '@/lib/auth/server';
 import { createClient } from '@supabase/supabase-js';
 
+const databaseSchema =
+  process.env.NEXT_PUBLIC_DATABASE_SCHEMA || 'api';
+
+const supabaseDbOptions = {
+  db: {
+    schema: databaseSchema,
+  },
+  global: {
+    headers: {
+      'Content-Profile': databaseSchema,
+      'Accept-Profile': databaseSchema,
+    },
+  },
+};
+
 export async function GET(request: NextRequest) {
   const requestUrl = new URL(request.url);
   const code = requestUrl.searchParams.get('code');
@@ -19,7 +34,7 @@ export async function GET(request: NextRequest) {
         const supabaseKey = serviceRoleKey || process.env.NEXT_PUBLIC_DATABASE_ANON_KEY;
         
         if (databaseUrl && supabaseKey) {
-          const db = createClient(databaseUrl, supabaseKey);
+          const db = createClient(databaseUrl, supabaseKey, supabaseDbOptions);
           
           // Try RPC function first
           const { error: rpcError } = await db.rpc('create_default_user', {

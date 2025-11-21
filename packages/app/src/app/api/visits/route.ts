@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server';
-import { createDatabaseClient } from '@/lib/database/client';
+import { createAuthServer } from '@/lib/auth/server';
 import { logVisitSchema } from '@memories/shared';
 
 export async function POST(request: NextRequest) {
@@ -7,7 +7,7 @@ export async function POST(request: NextRequest) {
     const body = await request.json();
     const validated = logVisitSchema.parse(body);
 
-    const db = createDatabaseClient();
+    const db = await createAuthServer();
     const clientIp =
       request.headers.get('x-forwarded-for') ||
       request.headers.get('x-real-ip') ||

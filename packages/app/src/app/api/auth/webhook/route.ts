@@ -1,6 +1,21 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { createClient } from '@supabase/supabase-js';
 
+const databaseSchema =
+  process.env.NEXT_PUBLIC_DATABASE_SCHEMA || 'api';
+
+const supabaseDbOptions = {
+  db: {
+    schema: databaseSchema,
+  },
+  global: {
+    headers: {
+      'Content-Profile': databaseSchema,
+      'Accept-Profile': databaseSchema,
+    },
+  },
+};
+
 /**
  * Webhook endpoint to handle user creation events
  * This should be called by your auth provider when a new user is created
@@ -54,7 +69,7 @@ export async function POST(request: NextRequest) {
       );
     }
 
-    const db = createClient(databaseUrl, supabaseKey);
+    const db = createClient(databaseUrl, supabaseKey, supabaseDbOptions);
     
     // Try RPC function first
     const { error: rpcError } = await db.rpc('create_default_user', {

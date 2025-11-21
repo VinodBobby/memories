@@ -1,7 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { createAuthServer } from '@/lib/auth/server';
 import { isAdmin } from '@/lib/auth/roles';
-import { createDatabaseClient } from '@/lib/database/client';
 
 // GET: Get all users with roles (admin only)
 export async function GET(request: NextRequest) {
@@ -24,11 +23,7 @@ export async function GET(request: NextRequest) {
       );
     }
 
-    // Get all users with roles
-    const db = createDatabaseClient();
-    
-    // Get all users
-    const { data: usersData, error: usersError } = await db
+    const { data: usersData, error: usersError } = await auth
       .from('users')
       .select('*')
       .order('created_at', { ascending: false });

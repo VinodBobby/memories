@@ -1,6 +1,21 @@
 import { createServerClient as createAuthServerClient } from '@supabase/ssr';
 import { cookies } from 'next/headers';
 
+const databaseSchema =
+  process.env.NEXT_PUBLIC_DATABASE_SCHEMA || 'api';
+
+const supabaseDbOptions = {
+  db: {
+    schema: databaseSchema,
+  },
+  global: {
+    headers: {
+      'Content-Profile': databaseSchema,
+      'Accept-Profile': databaseSchema,
+    },
+  },
+};
+
 export async function createAuthServer() {
   const databaseUrl = process.env.NEXT_PUBLIC_DATABASE_URL;
   const databaseAnonKey = process.env.NEXT_PUBLIC_DATABASE_ANON_KEY;
@@ -13,23 +28,44 @@ export async function createAuthServer() {
 
   const cookieStore = await cookies();
 
-  return createAuthServerClient(databaseUrl, databaseAnonKey, {
+  const client = createAuthServerClient(databaseUrl, databaseAnonKey, {
+    ...supabaseDbOptions,
     cookies: {
-      getAll() {
-        return cookieStore.getAll();
+      get(name: string) {
+        return cookieStore.get(name)?.value;
       },
-      setAll(cookiesToSet: Array<{ name: string; value: string; options?: any }>) {
+      set(name, value, options) {
         try {
-          cookiesToSet.forEach(({ name, value, options }) =>
-            cookieStore.set(name, value, options)
-          );
+          cookieStore.set({
+            name,
+            value,
+            ...options,
+            sameSite: 'lax',
+            path: '/',
+          });
         } catch {
-          // The `setAll` method was called from a Server Component.
-          // This can be ignored if you have proxy refreshing
+          // The `set` method was called from a Server Component.
+          // This can be ignored if you have middleware refreshing
           // user sessions.
         }
       },
+      remove(name, options) {
+        cookieStore.delete({
+          name,
+          ...options,
+          path: '/',
+        });
+      },
     },
   });
+
+  // Try getUser() instead of getSession() - it's more reliable
+  try {
+    await client.auth.getUser();
+  } catch {
+    // Ignore errors - user might not be authenticated
+  }
+
+  return client;
 }
 

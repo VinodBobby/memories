@@ -3,6 +3,7 @@ import './load-env';
 
 import express from 'express';
 import multer from 'multer';
+import cors from 'cors';
 import path from 'path';
 import fs from 'fs/promises';
 import { processImage } from './image-processor';
@@ -13,6 +14,22 @@ const PORT = process.env.PORT || 8081;
 const UPLOAD_DIR = process.env.UPLOAD_DIR || path.join(process.cwd(), 'uploads');
 const PROCESSED_DIR =
   process.env.PROCESSED_DIR || path.join(process.cwd(), 'processed');
+
+// CORS configuration
+const allowedOrigins =
+  process.env.ALLOWED_ORIGINS?.split(',').map((origin) => origin.trim()) || [
+    'http://localhost:8080',
+  ];
+
+const corsOptions = {
+  origin: allowedOrigins.includes('*') ? true : allowedOrigins,
+  credentials: false,
+  methods: ['GET', 'POST', 'OPTIONS'],
+  allowedHeaders: ['Content-Type', 'Authorization'],
+};
+
+app.use(cors(corsOptions));
+app.options('*', cors(corsOptions));
 
 app.use(express.json());
 

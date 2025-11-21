@@ -1,9 +1,11 @@
-import { createClient } from '@supabase/supabase-js';
+import { createAuthClient } from '@/lib/auth/client';
 
 export function createDatabaseClient() {
-  return createClient(
-    process.env.NEXT_PUBLIC_DATABASE_URL!,
-    process.env.NEXT_PUBLIC_DATABASE_ANON_KEY!
-  );
+  if (typeof window === 'undefined') {
+    throw new Error(
+      'createDatabaseClient is client-only. Use createAuthServer() on the server.'
+    );
+  }
+  return createAuthClient();
 }
 

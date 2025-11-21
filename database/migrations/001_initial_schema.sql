@@ -1,6 +1,10 @@
 -- Enable UUID extension
 CREATE EXTENSION IF NOT EXISTS "uuid-ossp";
 
+-- Ensure api schema exists and set as default for this migration
+CREATE SCHEMA IF NOT EXISTS api;
+SET search_path TO api, public;
+
 -- Users table (managed by auth service, but we reference it)
 -- The auth.users table should be created by your auth provider
 

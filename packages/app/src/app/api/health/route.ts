@@ -1,5 +1,5 @@
 import { NextResponse } from 'next/server';
-import { createDatabaseClient } from '@/lib/database/client';
+import { createAuthServer } from '@/lib/auth/server';
 
 export async function GET() {
   try {
@@ -17,7 +17,7 @@ export async function GET() {
 
     // Check database connection
     try {
-      const db = createDatabaseClient();
+      const db = await createAuthServer();
       const { error } = await db.from('galleries').select('id').limit(1);
       health.checks.database = error ? 'error' : 'ok';
     } catch (error) {

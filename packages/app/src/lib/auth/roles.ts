@@ -1,11 +1,11 @@
-import { createDatabaseClient } from '@/lib/database/client';
+import { createAuthServer } from '@/lib/auth/server';
 import type { UserRole } from '@memories/shared';
 
 /**
  * Get user role from database
  */
 export async function getUserRole(userId: string): Promise<UserRole> {
-  const db = createDatabaseClient();
+  const db = await createAuthServer();
   const { data, error } = await db
     .from('users')
     .select('role')
@@ -42,7 +42,7 @@ export async function updateUserRole(
     return { success: false, error: 'Unauthorized: Admin access required' };
   }
 
-  const db = createDatabaseClient();
+  const db = await createAuthServer();
   const { error } = await db
     .from('users')
     .upsert({
@@ -71,7 +71,7 @@ export async function getAllUsersWithRoles(adminUserId: string) {
     throw new Error('Unauthorized: Admin access required');
   }
 
-  const db = createDatabaseClient();
+  const db = await createAuthServer();
   const { data, error } = await db
     .from('users')
     .select('*')

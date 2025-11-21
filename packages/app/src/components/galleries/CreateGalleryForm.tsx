@@ -22,10 +22,11 @@ export default function CreateGalleryForm() {
     setLoading(true);
 
     try {
+      const eventDateIso = eventDate ? new Date(eventDate).toISOString() : undefined;
       const data = createGallerySchema.parse({
         name,
         description: description || undefined,
-        event_date: eventDate || undefined,
+        event_date: eventDateIso,
       });
 
       const {

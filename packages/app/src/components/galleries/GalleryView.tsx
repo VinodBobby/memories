@@ -1,16 +1,10 @@
+'use client';
+
 import Link from 'next/link';
 import type { Gallery, Photo } from '@memories/shared';
-import dynamic from 'next/dynamic';
 import AppLayout from '@/components/layout/AppLayout';
-
-const PhotoGrid = dynamic(() => import('@/components/photos/PhotoGrid'), {
-  loading: () => <div className="text-center py-12">Loading photos...</div>,
-});
-
-const UploadPhotoButton = dynamic(
-  () => import('@/components/photos/UploadPhotoButton'),
-  { ssr: false }
-);
+import PhotoGrid from '@/components/photos/PhotoGrid';
+import UploadPhotoButton from '@/components/photos/UploadPhotoButton';
 
 interface GalleryViewProps {
   gallery: Gallery;

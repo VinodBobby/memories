@@ -1,6 +1,5 @@
 import { redirect } from 'next/navigation';
 import { createAuthServer } from '@/lib/auth/server';
-import { createDatabaseClient } from '@/lib/database/client';
 import GalleryView from '@/components/galleries/GalleryView';
 
 export default async function GalleryPage({
@@ -18,8 +17,7 @@ export default async function GalleryPage({
     redirect('/auth/login');
   }
 
-  const db = createDatabaseClient();
-  const { data: gallery, error: galleryError } = await db
+  const { data: gallery, error: galleryError } = await auth
     .from('galleries')
     .select('*')
     .eq('id', id)
@@ -31,7 +29,7 @@ export default async function GalleryPage({
     redirect('/galleries');
   }
 
-  const { data: photos, error: photosError } = await db
+  const { data: photos, error: photosError } = await auth
     .from('photos')
     .select('*')
     .eq('gallery_id', id)

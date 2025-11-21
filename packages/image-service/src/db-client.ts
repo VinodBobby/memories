@@ -1,5 +1,8 @@
+import fetch from 'cross-fetch';
 import { createClient } from '@supabase/supabase-js';
 import type { Photo } from '@memories/shared';
+
+const databaseSchema = process.env.DATABASE_SCHEMA || 'api';
 
 function getSupabaseClient() {
   const databaseUrl = process.env.DATABASE_URL;
@@ -20,9 +23,18 @@ function getSupabaseClient() {
   }
 
   return createClient(databaseUrl, databaseServiceKey, {
+    db: {
+      schema: databaseSchema,
+    },
     auth: {
       autoRefreshToken: false,
       persistSession: false,
+    },
+    global: {
+      fetch,
+      headers: {
+        'Content-Profile': databaseSchema,
+      },
     },
   });
 }
@@ -70,7 +82,7 @@ export async function createPhotoRecord(
       mime_type: params.mime_type,
       metadata: params.metadata,
     })
-    .select()
+    .select('*', { head: false })
     .single();
 
   if (error) {

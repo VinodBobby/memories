@@ -1,6 +1,5 @@
 import { redirect } from 'next/navigation';
 import { createAuthServer } from '@/lib/auth/server';
-import { createDatabaseClient } from '@/lib/database/client';
 import GalleriesList from '@/components/galleries/GalleriesList';
 import AppLayout from '@/components/layout/AppLayout';
 
@@ -8,14 +7,23 @@ export default async function GalleriesPage() {
   const auth = await createAuthServer();
   const {
     data: { user },
+    error: userError,
   } = await auth.auth.getUser();
+
+  // Debug logging in development
+  if (process.env.NODE_ENV === 'development') {
+    if (user) {
+      console.log('[GalleriesPage] User found:', user.id);
+    } else {
+      console.log('[GalleriesPage] No user found. Error:', userError?.message);
+    }
+  }
 
   if (!user) {
     redirect('/auth/login');
   }
 
-  const db = createDatabaseClient();
-  const { data: galleries, error } = await db
+  const { data: galleries, error } = await auth
     .from('galleries')
     .select('*')
     .eq('user_id', user.id)
