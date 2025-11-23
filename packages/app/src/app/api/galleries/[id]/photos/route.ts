@@ -1,0 +1,52 @@
+import { NextRequest, NextResponse } from 'next/server';
+import { createAuthServer } from '@/lib/auth/server';
+
+export async function GET(
+  request: NextRequest,
+  { params }: { params: Promise<{ id: string }> }
+) {
+  try {
+    const { id } = await params;
+    const auth = await createAuthServer();
+    const {
+      data: { user },
+    } = await auth.auth.getUser();
+
+    if (!user) {
+      return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
+    }
+
+    // Verify gallery belongs to user
+    const { data: gallery, error: galleryError } = await auth
+      .from('galleries')
+      .select('id, user_id')
+      .eq('id', id)
+      .eq('user_id', user.id)
+      .single();
+
+    if (galleryError || !gallery) {
+      return NextResponse.json({ error: 'Gallery not found' }, { status: 404 });
+    }
+
+    // Fetch photos
+    const { data: photos, error } = await auth
+      .from('photos')
+      .select('*')
+      .eq('gallery_id', id)
+      .eq('is_deleted', false)
+      .order('created_at', { ascending: false });
+
+    if (error) {
+      return NextResponse.json({ error: error.message }, { status: 500 });
+    }
+
+    return NextResponse.json({ photos: photos || [] });
+  } catch (error) {
+    return NextResponse.json(
+      { error: error instanceof Error ? error.message : 'Failed to fetch photos' },
+      { status: 500 }
+    );
+  }
+}
+
+

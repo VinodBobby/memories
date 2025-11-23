@@ -14,7 +14,7 @@ const supabaseDbOptions = {
       'Accept-Profile': databaseSchema,
     },
   },
-};
+} as const;
 
 /**
  * Create a user record in the users table

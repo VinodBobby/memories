@@ -1,52 +1,185 @@
 'use client';
 
-import Link from 'next/link';
+import { useState, useMemo } from 'react';
+import { useRouter } from 'next/navigation';
+import { Share2, ImageIcon } from 'lucide-react';
 import type { Gallery, Photo } from '@memories/shared';
-import AppLayout from '@/components/layout/AppLayout';
+import HeaderWithProfile from '@/components/layout/HeaderWithProfile';
 import PhotoGrid from '@/components/photos/PhotoGrid';
-import UploadPhotoButton from '@/components/photos/UploadPhotoButton';
+import PhotoUploadArea from '@/components/photos/PhotoUploadArea';
+import CoverPhotoSelector from '@/components/galleries/CoverPhotoSelector';
+import ShareGalleryModal from '@/components/galleries/ShareGalleryModal';
+import { Button } from '@/components/ui/button';
 
 interface GalleryViewProps {
   gallery: Gallery;
   photos: Photo[];
   userId: string;
+  initialCoverPhotoId?: string | null;
 }
 
 export default function GalleryView({
   gallery,
   photos,
   userId,
+  initialCoverPhotoId,
 }: GalleryViewProps) {
+  const router = useRouter();
+  const [showCoverSelector, setShowCoverSelector] = useState(false);
+  const [showShareModal, setShowShareModal] = useState(false);
+  const [showUploadArea, setShowUploadArea] = useState(false);
+  const [coverPhotoId, setCoverPhotoId] = useState<string | null>(initialCoverPhotoId || null);
+
+  const imageServiceUrl = process.env.NEXT_PUBLIC_IMAGE_SERVICE_URL || 'http://localhost:8081';
+  const cdnUrl = process.env.NEXT_PUBLIC_CDN_URL;
+
+  const coverPhoto = useMemo(() => {
+    if (coverPhotoId) {
+      return photos.find((p) => p.id === coverPhotoId) || photos[0];
+    }
+    return photos[0];
+  }, [photos, coverPhotoId]);
+
+  const getPhotoUrl = (photo: Photo) => {
+    if (cdnUrl && photo.webp_path) {
+      return `${cdnUrl}/processed/${photo.webp_path}`;
+    }
+    if (photo.webp_path) {
+      return `${imageServiceUrl}/processed/${photo.webp_path}`;
+    }
+    if (photo.storage_path) {
+      return `${imageServiceUrl}/${photo.storage_path}`;
+    }
+    return undefined;
+  };
+
+  const handleSelectCover = async (photoId: string) => {
+    try {
+      // Update gallery cover_photo_id in database
+      const response = await fetch(`/api/galleries/${gallery.id}/cover`, {
+        method: 'PUT',
+        headers: {
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify({ cover_photo_id: photoId }),
+      });
+
+      if (response.ok) {
+        setCoverPhotoId(photoId);
+        setShowCoverSelector(false);
+        router.refresh();
+      } else {
+        alert('Failed to update cover photo');
+      }
+    } catch (error) {
+      alert('Failed to update cover photo');
+    }
+  };
+
+  const handlePhotosAdded = () => {
+    setShowUploadArea(false);
+    router.refresh();
+  };
+
+  const photosWithCover = photos.map((photo) => ({
+    ...photo,
+    isCover: photo.id === coverPhoto?.id,
+    src: getPhotoUrl(photo),
+  }));
+
   return (
-    <AppLayout>
-      <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-8">
-        <div className="mb-8">
-          <Link
-            href="/galleries"
-            className="text-indigo-600 hover:text-indigo-700 mb-4 inline-block"
-          >
-            ← Back to Galleries
-          </Link>
-          <div className="flex justify-between items-start mt-4">
-            <div>
-              <h1 className="text-3xl font-bold text-gray-900">
-                {gallery.name}
-              </h1>
-              {gallery.description && (
-                <p className="text-gray-600 mt-2">{gallery.description}</p>
-              )}
-              {gallery.event_date && (
-                <p className="text-gray-500 text-sm mt-2">
-                  {new Date(gallery.event_date).toLocaleDateString()}
-                </p>
+    <div className="min-h-screen bg-gradient-to-br from-slate-50 via-blue-50 to-emerald-50">
+      <HeaderWithProfile title={gallery.name} showBackButton={true} onBackClick={() => router.push('/galleries')} />
+
+      {/* Main content */}
+      <main className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-8">
+        {/* Cover photo section */}
+        <div className="mb-12">
+          <div className="flex items-center justify-between mb-4">
+            <h2 className="text-xl font-semibold text-foreground">Gallery Cover</h2>
+            <div className="flex gap-2">
+              <Button
+                onClick={() => setShowShareModal(true)}
+                variant="outline"
+                size="sm"
+                className="text-blue-600 border-blue-200 hover:bg-blue-50 bg-transparent"
+              >
+                <Share2 className="w-4 h-4 mr-2" />
+                <span className="hidden sm:inline">Share</span>
+                <span className="sm:hidden">Share</span>
+              </Button>
+              {photos.length > 0 && (
+                <Button
+                  onClick={() => setShowCoverSelector(true)}
+                  variant="outline"
+                  size="sm"
+                  className="text-blue-600 border-blue-200 hover:bg-blue-50"
+                >
+                  Change Cover
+                </Button>
               )}
             </div>
-            <UploadPhotoButton galleryId={gallery.id} />
+          </div>
+          <div className="relative w-full h-64 sm:h-80 rounded-xl overflow-hidden shadow-lg bg-muted">
+            {coverPhoto && getPhotoUrl(coverPhoto) ? (
+              <img
+                src={getPhotoUrl(coverPhoto)}
+                alt="Gallery cover"
+                className="w-full h-full object-cover"
+              />
+            ) : (
+              <div className="w-full h-full flex items-center justify-center bg-gradient-to-br from-blue-100 to-emerald-100">
+                <ImageIcon className="w-12 h-12 text-blue-400/50" />
+              </div>
+            )}
           </div>
         </div>
-        <PhotoGrid photos={photos} galleryId={gallery.id} />
-      </div>
-    </AppLayout>
+
+        {/* Photos section */}
+        <div className="mb-8">
+          <div className="flex items-center justify-between mb-6">
+            <h2 className="text-2xl font-semibold text-foreground">
+              Photos ({photos.length})
+            </h2>
+            <Button
+              onClick={() => setShowUploadArea(!showUploadArea)}
+              className="bg-gradient-to-r from-blue-600 to-teal-500 hover:from-blue-700 hover:to-teal-600 text-white font-semibold"
+            >
+              {showUploadArea ? 'Cancel Upload' : 'Upload Photos'}
+            </Button>
+          </div>
+
+          {/* Upload area */}
+          {showUploadArea && (
+            <div className="mb-6">
+              <PhotoUploadArea
+                galleryId={gallery.id}
+                onPhotosAdded={handlePhotosAdded}
+                onCancel={() => setShowUploadArea(false)}
+              />
+            </div>
+          )}
+
+          <PhotoGrid photos={photos} galleryId={gallery.id} coverPhotoId={coverPhotoId} />
+        </div>
+      </main>
+
+      {/* Cover photo selector modal */}
+      {showCoverSelector && (
+        <CoverPhotoSelector
+          photos={photosWithCover}
+          onSelectCover={handleSelectCover}
+          onClose={() => setShowCoverSelector(false)}
+        />
+      )}
+
+      {/* Share gallery modal */}
+      <ShareGalleryModal
+        isOpen={showShareModal}
+        onClose={() => setShowShareModal(false)}
+        galleryId={gallery.id}
+        galleryName={gallery.name}
+      />
+    </div>
   );
 }
-

@@ -14,7 +14,7 @@ const supabaseDbOptions = {
       'Accept-Profile': databaseSchema,
     },
   },
-};
+} as const;
 
 /**
  * Webhook endpoint to handle user creation events

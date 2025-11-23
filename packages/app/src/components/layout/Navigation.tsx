@@ -4,14 +4,23 @@ import { useEffect, useState } from 'react';
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
 import LogoutButton from '@/components/auth/LogoutButton';
+import { getLocalStorageWithExpiry, setLocalStorageWithExpiry } from '@/lib/utils';
 
 export default function Navigation() {
   const pathname = usePathname();
-  const [userRole, setUserRole] = useState<string | null>(null);
-  const [hasFetched, setHasFetched] = useState(false);
+  const [userRole, setUserRole] = useState<string | null>(() => {
+    // Initialize from localStorage if available (prevents re-fetch on remount)
+    // Cache expires after 24 hours
+    return getLocalStorageWithExpiry('user_role');
+  });
+  const [hasFetched, setHasFetched] = useState(() => {
+    // Check if we've already fetched in the last 24 hours
+    const cached = getLocalStorageWithExpiry('user_role_fetched');
+    return cached === 'true';
+  });
 
   useEffect(() => {
-    // Only fetch once per session - cache in component state
+    // Only fetch once per 24 hours - cache in component state and localStorage
     if (hasFetched) return;
     
     // Fetch user role with cache headers
@@ -27,12 +36,16 @@ export default function Navigation() {
       .then((data) => {
         if (data.role) {
           setUserRole(data.role);
+          // Persist in localStorage for 24 hours to prevent re-fetch
+          setLocalStorageWithExpiry('user_role', data.role, 24);
         }
         setHasFetched(true);
+        setLocalStorageWithExpiry('user_role_fetched', 'true', 24);
       })
       .catch(() => {
         // Silently fail if not authenticated
         setHasFetched(true);
+        setLocalStorageWithExpiry('user_role_fetched', 'true', 24);
       });
   }, [hasFetched]);
 

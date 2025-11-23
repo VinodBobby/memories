@@ -4,12 +4,12 @@ import { useEffect } from 'react';
 import { logSessionVisit } from '@/lib/utils';
 
 /**
- * Component that logs a visit once per session
- * Mounted in the root layout to track initial session load
+ * Component that logs a visit once per 24 hours
+ * Mounted in the root layout to track daily visits
  */
 export default function SessionVisitLogger() {
   useEffect(() => {
-    // Log visit once when component mounts (once per session)
+    // Log visit once when component mounts (once per 24 hours)
     logSessionVisit().catch(() => {
       // Silently fail analytics
     });

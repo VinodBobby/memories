@@ -40,11 +40,15 @@ export default async function GalleryPage({
     console.error('Error fetching photos:', photosError);
   }
 
+  // Get cover photo ID from gallery (if cover_photo_id column exists)
+  const coverPhotoId = (gallery as any).cover_photo_id || null;
+
   return (
     <GalleryView
       gallery={gallery}
       photos={photos || []}
       userId={user.id}
+      initialCoverPhotoId={coverPhotoId}
     />
   );
 }

@@ -14,7 +14,7 @@ const supabaseDbOptions = {
       'Accept-Profile': databaseSchema,
     },
   },
-};
+} as const;
 
 export async function middleware(request: NextRequest) {
   // Skip middleware for API routes - they handle their own auth

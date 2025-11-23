@@ -14,7 +14,7 @@ const supabaseDbOptions = {
       'Accept-Profile': databaseSchema,
     },
   },
-};
+} as const;
 
 export async function createAuthServer() {
   const databaseUrl = process.env.NEXT_PUBLIC_DATABASE_URL;

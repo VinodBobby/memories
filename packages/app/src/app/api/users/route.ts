@@ -41,7 +41,11 @@ export async function GET(request: NextRequest) {
       updated_at: user.updated_at,
     })) || [];
 
-    return NextResponse.json({ users });
+    // Cache for 30 seconds to reduce function invocations
+    // Admin page may refresh, but user list doesn't change frequently
+    const response = NextResponse.json({ users });
+    response.headers.set('Cache-Control', 'private, max-age=30, stale-while-revalidate=60');
+    return response;
   } catch (error) {
     return NextResponse.json(
       { error: error instanceof Error ? error.message : 'Failed to fetch users' },

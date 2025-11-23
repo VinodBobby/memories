@@ -15,7 +15,7 @@ const supabaseDbOptions = {
       'Accept-Profile': databaseSchema,
     },
   },
-};
+} as const;
 
 export async function GET(request: NextRequest) {
   const requestUrl = new URL(request.url);

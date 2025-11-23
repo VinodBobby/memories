@@ -13,7 +13,7 @@ const supabaseDbOptions = {
       'Accept-Profile': databaseSchema,
     },
   },
-};
+} as const;
 
 function getCookie(name: string) {
   if (typeof document === 'undefined') return undefined;
