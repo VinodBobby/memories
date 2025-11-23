@@ -16,7 +16,16 @@ export async function GET(request: NextRequest) {
     }
 
     const role = await getUserRole(user.id);
-    return NextResponse.json({ role });
+    
+    // Cache the response for 5 minutes to reduce function invocations
+    return NextResponse.json(
+      { role },
+      {
+        headers: {
+          'Cache-Control': 'private, max-age=300, stale-while-revalidate=60',
+        },
+      }
+    );
   } catch (error) {
     return NextResponse.json(
       { error: error instanceof Error ? error.message : 'Failed to get role' },

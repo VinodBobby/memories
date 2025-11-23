@@ -1,9 +1,8 @@
 'use client';
 
 import Image from 'next/image';
-import { useEffect, useMemo } from 'react';
+import { useMemo } from 'react';
 import type { Photo } from '@memories/shared';
-import { generateDeviceId, logVisit } from '@/lib/utils';
 
 interface PhotoGridProps {
   photos: Photo[];
@@ -11,21 +10,7 @@ interface PhotoGridProps {
 }
 
 export default function PhotoGrid({ photos, galleryId }: PhotoGridProps) {
-  useEffect(() => {
-    if (!galleryId) return;
-    
-    const deviceId = generateDeviceId();
-    if (deviceId) {
-      logVisit({
-        gallery_id: galleryId,
-        device_id: deviceId,
-        user_agent: navigator.userAgent,
-        referrer: document.referrer || undefined,
-      }).catch(() => {
-        // Silently fail analytics
-      });
-    }
-  }, [galleryId]);
+  // Visit logging removed - now handled once per session in root layout
 
   const imageServiceUrl = useMemo(
     () => process.env.NEXT_PUBLIC_IMAGE_SERVICE_URL || 'http://localhost:8081',

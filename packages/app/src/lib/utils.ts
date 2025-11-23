@@ -15,25 +15,41 @@ export function generateDeviceId(): string {
   }
 }
 
-export async function logVisit(data: {
-  gallery_id?: string;
-  photo_id?: string;
-  device_id: string;
-  ip_address?: string;
-  user_agent?: string;
-  referrer?: string;
-}): Promise<void> {
+/**
+ * Log a visit once per session (using sessionStorage)
+ * This ensures only one visit is logged per browser session
+ */
+export async function logSessionVisit(): Promise<void> {
   if (typeof window === 'undefined') return;
   
   try {
+    // Check if visit has already been logged in this session
+    const visitLogged = sessionStorage.getItem('visit_logged');
+    if (visitLogged === 'true') {
+      return; // Already logged in this session
+    }
+    
+    const deviceId = generateDeviceId();
+    if (!deviceId) {
+      return; // Can't log without device ID
+    }
+    
+    // Log the visit
     await fetch('/api/visits', {
       method: 'POST',
       headers: {
         'Content-Type': 'application/json',
       },
-      body: JSON.stringify(data),
+      body: JSON.stringify({
+        device_id: deviceId,
+        user_agent: navigator.userAgent,
+        referrer: document.referrer || undefined,
+      }),
       keepalive: true,
     });
+    
+    // Mark as logged in this session
+    sessionStorage.setItem('visit_logged', 'true');
   } catch {
     // Silently fail analytics
   }

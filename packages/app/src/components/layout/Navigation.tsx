@@ -8,20 +8,33 @@ import LogoutButton from '@/components/auth/LogoutButton';
 export default function Navigation() {
   const pathname = usePathname();
   const [userRole, setUserRole] = useState<string | null>(null);
+  const [hasFetched, setHasFetched] = useState(false);
 
   useEffect(() => {
-    // Fetch user role
-    fetch('/api/users/roles')
-      .then((res) => res.json())
+    // Only fetch once per session - cache in component state
+    if (hasFetched) return;
+    
+    // Fetch user role with cache headers
+    fetch('/api/users/roles', {
+      cache: 'default',
+    })
+      .then((res) => {
+        if (res.ok) {
+          return res.json();
+        }
+        throw new Error('Not authenticated');
+      })
       .then((data) => {
         if (data.role) {
           setUserRole(data.role);
         }
+        setHasFetched(true);
       })
       .catch(() => {
         // Silently fail if not authenticated
+        setHasFetched(true);
       });
-  }, []);
+  }, [hasFetched]);
 
   const isActive = (path: string) => pathname === path;
 

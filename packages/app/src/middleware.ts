@@ -17,6 +17,11 @@ const supabaseDbOptions = {
 };
 
 export async function middleware(request: NextRequest) {
+  // Skip middleware for API routes - they handle their own auth
+  if (request.nextUrl.pathname.startsWith('/api/')) {
+    return NextResponse.next();
+  }
+
   // Check if environment variables are available
   const databaseUrl = process.env.NEXT_PUBLIC_DATABASE_URL;
   const databaseAnonKey = process.env.NEXT_PUBLIC_DATABASE_ANON_KEY;
@@ -31,18 +36,6 @@ export async function middleware(request: NextRequest) {
   });
 
   try {
-    // Log cookies for debugging (only in development)
-    if (process.env.NODE_ENV === 'development') {
-      const supabaseCookies = request.cookies.getAll().filter(c => c.name.startsWith('sb-'));
-      if (supabaseCookies.length > 0) {
-        console.log('[Middleware] Found Supabase cookies:', supabaseCookies.map(c => c.name));
-        // Log cookie values (truncated) to see if they have content
-        supabaseCookies.forEach(cookie => {
-          console.log(`[Middleware] Cookie ${cookie.name}: ${cookie.value.substring(0, 50)}... (length: ${cookie.value.length})`);
-        });
-      }
-    }
-
     const authClient = createServerClient(databaseUrl, databaseAnonKey, {
       ...supabaseDbOptions,
       cookies: {
@@ -78,27 +71,12 @@ export async function middleware(request: NextRequest) {
       },
     });
 
-    // Try getUser() first - it handles session reconstruction better
-    const { data: { user }, error: userError } = await authClient.auth.getUser();
+    // Only call getUser() - getSession() is redundant
+    const { data: { user } } = await authClient.auth.getUser();
     
-    if (process.env.NODE_ENV === 'development') {
-      if (user) {
-        console.log('[Middleware] User found:', user.id);
-        // Get session after user is found
-        const { data: { session } } = await authClient.auth.getSession();
-        if (session) {
-          console.log('[Middleware] Session validated');
-        }
-      } else {
-        console.log('[Middleware] No user found. Error:', userError?.message);
-        // Try getSession as fallback
-        const { data: { session }, error: sessionError } = await authClient.auth.getSession();
-        if (session) {
-          console.log('[Middleware] Session found but no user:', sessionError?.message);
-        } else {
-          console.log('[Middleware] No session either. Session error:', sessionError?.message);
-        }
-      }
+    // Log only in development and only if user exists
+    if (process.env.NODE_ENV === 'development' && user) {
+      console.log('[Middleware] User found:', user.id);
     }
   } catch (error) {
     // If auth fails, just pass through
@@ -114,13 +92,14 @@ export async function middleware(request: NextRequest) {
 export const config = {
   matcher: [
     /*
-     * Match all request paths except for the ones starting with:
+     * Match only page routes, exclude:
      * - _next/static (static files)
      * - _next/image (image optimization files)
      * - favicon.ico (favicon file)
-     * - api/auth/callback (auth callback handler)
+     * - api/* (API routes handle their own auth)
+     * - Static file extensions
      */
-    '/((?!_next/static|_next/image|favicon.ico|api/auth/callback).*)',
+    '/((?!_next/static|_next/image|favicon.ico|api/|.*\\.ico|.*\\.png|.*\\.jpg|.*\\.jpeg|.*\\.gif|.*\\.svg|.*\\.webp|.*\\.css|.*\\.js|.*\\.woff|.*\\.woff2|.*\\.ttf|.*\\.eot).*)',
   ],
 };
 
