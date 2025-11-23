@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { createAuthServer } from '@/lib/auth/server';
 import { logVisitSchema } from '@memories/shared';
+import { getClientIp } from '@/lib/utils/ip';
 
 export async function POST(request: NextRequest) {
   try {
@@ -8,10 +9,9 @@ export async function POST(request: NextRequest) {
     const validated = logVisitSchema.parse(body);
 
     const db = await createAuthServer();
-    const clientIp =
-      request.headers.get('x-forwarded-for') ||
-      request.headers.get('x-real-ip') ||
-      '';
+    
+    // Get client IP using Vercel-optimized extraction
+    const clientIp = getClientIp(request);
 
     const { error } = await db.from('visits').insert({
       gallery_id: validated.gallery_id,
