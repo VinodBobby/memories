@@ -145,3 +145,5 @@ healthcheck:
 - **version**: Service version (from package.json)
 - **checks**: Object containing individual check results (`"ok"` or `"error"`)
 
+
+

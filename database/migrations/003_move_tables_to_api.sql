@@ -58,3 +58,4 @@ BEGIN
   EXECUTE format('ALTER DATABASE %I SET search_path = %L', dbname, 'api, public');
 END;
 $$;
+

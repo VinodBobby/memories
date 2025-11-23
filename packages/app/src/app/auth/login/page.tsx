@@ -5,7 +5,7 @@ import LoginForm from '@/components/auth/LoginForm';
 export default async function LoginPage({
   searchParams,
 }: {
-  searchParams: Promise<{ registered?: string }>;
+  searchParams: Promise<{ registered?: string; confirm_email?: string }>;
 }) {
   const auth = await createAuthServer();
   const {

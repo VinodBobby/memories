@@ -42,7 +42,7 @@ function getSupabaseClient() {
 // Lazy initialization - only create client when needed
 let supabase: ReturnType<typeof getSupabaseClient> | null = null;
 
-function getClient() {
+export function getClient() {
   if (!supabase) {
     supabase = getSupabaseClient();
   }
@@ -82,7 +82,7 @@ export async function createPhotoRecord(
       mime_type: params.mime_type,
       metadata: params.metadata,
     })
-    .select('*', { head: false })
+    .select()
     .single();
 
   if (error) {
