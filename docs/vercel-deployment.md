@@ -51,13 +51,14 @@ The project uses a monorepo structure. Vercel needs to know:
 **Root Directory**: 
 - Click **"Edit"** next to Root Directory
 - Set to: `packages/app`
+- **Important**: This must be set in the Vercel dashboard, not in `vercel.json`
 
 **Build and Output Settings**:
 - **Build Command**: `cd ../.. && pnpm install && pnpm build`
 - **Output Directory**: `.next` (leave default)
 - **Install Command**: `pnpm install`
 
-**Note**: A `vercel.json` file is included in the repository root with the correct configuration. Vercel should auto-detect these settings.
+**Note**: A `vercel.json` file is included in the repository root with build configuration. However, `rootDirectory` must be set in the Vercel dashboard (Settings → General → Root Directory).
 
 **Note**: Vercel runs commands from the root directory, so we need to navigate to the monorepo root first.
 

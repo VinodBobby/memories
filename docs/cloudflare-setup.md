@@ -79,8 +79,18 @@ In Cloudflare dashboard:
 Set in your Next.js app:
 
 ```env
+# Image Service URL - for API calls (uploads, health checks)
+NEXT_PUBLIC_IMAGE_SERVICE_URL=https://images.yourdomain.com
+
+# CDN URL - for serving processed images with caching (optional)
 NEXT_PUBLIC_CDN_URL=https://images.yourdomain.com
 ```
+
+**Note**: These can be the same URL, but serve different purposes:
+- **IMAGE_SERVICE_URL**: Used for API operations (POST `/api/upload`, health checks)
+- **CDN_URL**: Used for serving static images (WebP, thumbnails) with CDN caching enabled
+
+If `CDN_URL` is not set, the app falls back to `IMAGE_SERVICE_URL` for serving images.
 
 ## Cache-Busting Strategy
 
