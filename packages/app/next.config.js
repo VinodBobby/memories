@@ -1,8 +1,15 @@
+const path = require('path');
+
 /** @type {import('next').NextConfig} */
 const nextConfig = {
   reactStrictMode: true,
-  // Transpile workspace packages
+  // Transpile workspace packages - this tells Next.js to compile the package
   transpilePackages: ['@memories/shared'],
+  // Turbopack configuration
+  turbopack: {
+    // Set the root directory to the monorepo root for proper workspace resolution
+    root: path.resolve(__dirname, '../..'),
+  },
   images: {
     remotePatterns: [
       {
