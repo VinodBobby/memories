@@ -227,11 +227,12 @@ Ensure your project specifies Node.js 18+:
 ### 7.3 Common Build Issues
 
 **Issue: "Cannot find module '@memories/shared'"**
-- **Solution**: This happens when workspace dependencies aren't properly installed or built
-- Ensure `installCommand` runs from monorepo root: `cd ../.. && pnpm install --frozen-lockfile`
-- Ensure `buildCommand` builds shared package first: `cd ../.. && pnpm install --frozen-lockfile && pnpm --filter shared build && cd packages/app && pnpm build`
-- Verify `rootDirectory` is set to `packages/app` in Vercel dashboard
-- Check that `pnpm-workspace.yaml` exists in the repository root
+- **Solution**: This happens when workspace dependencies aren't properly resolved
+- **Do NOT set rootDirectory** in Vercel dashboard (leave it empty)
+- The `vercel.json` is configured to work from repository root
+- Ensure `next.config.js` includes `transpilePackages: ['@memories/shared']`
+- Verify `pnpm-workspace.yaml` exists in the repository root
+- Check build logs to ensure shared package is built before app package
 
 **Issue: "Environment variable not found"**
 - **Solution**: Verify all required variables are set in Vercel dashboard

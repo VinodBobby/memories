@@ -1,7 +1,7 @@
 {
-  "buildCommand": "cd ../.. && pnpm install --frozen-lockfile && pnpm --filter shared build && cd packages/app && pnpm build",
+  "buildCommand": "pnpm install --frozen-lockfile && pnpm --filter shared build && pnpm --filter app build",
   "outputDirectory": "packages/app/.next",
-  "installCommand": "cd ../.. && pnpm install --frozen-lockfile",
+  "installCommand": "pnpm install --frozen-lockfile",
   "framework": "nextjs"
 }
 
