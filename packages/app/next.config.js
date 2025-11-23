@@ -1,5 +1,10 @@
 const path = require('path');
 
+// Resolve monorepo root - works in both local and Vercel
+// When rootDirectory is set to packages/app, __dirname is packages/app
+// So we go up two levels to get to monorepo root
+const monorepoRoot = path.resolve(__dirname, '../..');
+
 /** @type {import('next').NextConfig} */
 const nextConfig = {
   reactStrictMode: true,
@@ -8,7 +13,7 @@ const nextConfig = {
   // Turbopack configuration
   turbopack: {
     // Set the root directory to the monorepo root for proper workspace resolution
-    root: path.resolve(__dirname, '../..'),
+    root: monorepoRoot,
   },
   images: {
     remotePatterns: [
