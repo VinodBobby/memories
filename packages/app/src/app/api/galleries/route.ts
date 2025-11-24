@@ -12,12 +12,54 @@ export async function GET(request: NextRequest) {
       return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
     }
 
-    const { data: galleries, error } = await auth
+    // Fetch user role to check if admin
+    const { data: userRoleData, error: roleError } = await auth
+      .from('users')
+      .select('role')
+      .eq('id', user.id)
+      .single();
+
+    if (roleError) {
+      console.error('[Galleries API] Error fetching user role:', roleError);
+    }
+
+    const userRole = (userRoleData?.role as 'user' | 'admin') || 'user';
+    const isAdmin = userRole === 'admin';
+
+    // Debug logging
+    if (process.env.NODE_ENV === 'development') {
+      console.log('[Galleries API] User:', user.id, 'Role:', userRole, 'IsAdmin:', isAdmin);
+    }
+
+    // Build query - admins see all galleries, users see only their own
+    let query = auth
       .from('galleries')
       .select('*')
-      .eq('user_id', user.id)
-      .eq('is_deleted', false)
-      .order('created_at', { ascending: false });
+      .eq('is_deleted', false);
+
+    // Only filter by user_id if not admin
+    if (!isAdmin) {
+      query = query.eq('user_id', user.id);
+    } else {
+      // For admins, don't filter by user_id - RLS policy should allow viewing all
+      if (process.env.NODE_ENV === 'development') {
+        console.log('[Galleries API] Admin user - fetching all galleries (no user_id filter)');
+      }
+    }
+
+    const { data: galleries, error } = await query.order('created_at', { ascending: false });
+
+    if (error) {
+      console.error('[Galleries API] Query error:', error);
+      // If RLS error, it means the admin policy might not be applied
+      if (error.message?.includes('row-level security')) {
+        console.error('[Galleries API] RLS policy error - admin policy may not be applied. Run migration 004_add_admin_rls_policies.sql');
+      }
+    }
+
+    if (process.env.NODE_ENV === 'development') {
+      console.log('[Galleries API] Fetched galleries:', galleries?.length || 0, 'galleries');
+    }
 
     if (error) {
       return NextResponse.json({ error: error.message }, { status: 500 });

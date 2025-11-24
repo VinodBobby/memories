@@ -193,3 +193,4 @@ When using CDN URL, configure caching headers:
 
 **Key Takeaway**: They can be the same URL, but serve different purposes. The CDN URL is specifically for optimized image delivery with caching, while the Image Service URL handles all API operations.
 
+

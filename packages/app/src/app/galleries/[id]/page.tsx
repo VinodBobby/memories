@@ -1,6 +1,120 @@
 import { redirect } from 'next/navigation';
+import { Metadata } from 'next';
 import { createAuthServer } from '@/lib/auth/server';
 import GalleryView from '@/components/galleries/GalleryView';
+
+async function getGalleryMetadata(id: string, userId: string) {
+  const auth = await createAuthServer();
+  
+  const { data: gallery } = await auth
+    .from('galleries')
+    .select('*')
+    .eq('id', id)
+    .eq('user_id', userId)
+    .eq('is_deleted', false)
+    .single();
+
+  if (!gallery) return null;
+
+  const coverPhotoId = (gallery as any).cover_photo_id || null;
+  
+  // Get cover photo if exists
+  let coverImageUrl: string | undefined;
+  if (coverPhotoId) {
+    const { data: coverPhoto } = await auth
+      .from('photos')
+      .select('*')
+      .eq('id', coverPhotoId)
+      .eq('is_deleted', false)
+      .single();
+
+    if (coverPhoto) {
+      const imageServiceUrl = process.env.NEXT_PUBLIC_IMAGE_SERVICE_URL || 'http://localhost:8081';
+      const cdnUrl = process.env.NEXT_PUBLIC_CDN_URL;
+      
+      if (cdnUrl && coverPhoto.webp_path) {
+        coverImageUrl = `${cdnUrl}/processed/${coverPhoto.webp_path}`;
+      } else if (coverPhoto.webp_path) {
+        coverImageUrl = `${imageServiceUrl}/processed/${coverPhoto.webp_path}`;
+      } else if (coverPhoto.storage_path) {
+        coverImageUrl = `${imageServiceUrl}/${coverPhoto.storage_path}`;
+      }
+    }
+  }
+
+  // Get photo count
+  const { count } = await auth
+    .from('photos')
+    .select('*', { count: 'exact', head: true })
+    .eq('gallery_id', id)
+    .eq('is_deleted', false);
+
+  return {
+    gallery,
+    coverImageUrl,
+    photoCount: count || 0,
+  };
+}
+
+export async function generateMetadata({
+  params,
+}: {
+  params: Promise<{ id: string }>;
+}): Promise<Metadata> {
+  const { id } = await params;
+  const auth = await createAuthServer();
+  const {
+    data: { user },
+  } = await auth.auth.getUser();
+
+  if (!user) {
+    return {
+      title: 'Gallery - Memories',
+    };
+  }
+
+  const galleryData = await getGalleryMetadata(id, user.id);
+  
+  if (!galleryData) {
+    return {
+      title: 'Gallery - Memories',
+    };
+  }
+
+  const { gallery, coverImageUrl, photoCount } = galleryData;
+  const title = `${gallery.name} - Memories`;
+  const description = photoCount > 0 
+    ? `${gallery.name} - A photo gallery with ${photoCount} ${photoCount === 1 ? 'photo' : 'photos'}. View and share your memories.`
+    : `${gallery.name} - A photo gallery on Memories. View and share your memories.`;
+
+  const baseUrl = process.env.NEXT_PUBLIC_APP_URL || 'http://localhost:8080';
+  const galleryUrl = `${baseUrl}/galleries/${id}`;
+
+  return {
+    title,
+    description,
+    openGraph: {
+      title,
+      description,
+      type: 'website',
+      url: galleryUrl,
+      images: coverImageUrl ? [
+        {
+          url: coverImageUrl,
+          width: 1200,
+          height: 630,
+          alt: gallery.name,
+        },
+      ] : [],
+    },
+    twitter: {
+      card: 'summary_large_image',
+      title,
+      description,
+      images: coverImageUrl ? [coverImageUrl] : [],
+    },
+  };
+}
 
 export default async function GalleryPage({
   params,
@@ -29,12 +143,13 @@ export default async function GalleryPage({
     redirect('/galleries');
   }
 
+  // Order photos by created_at ascending (oldest first)
   const { data: photos, error: photosError } = await auth
     .from('photos')
     .select('*')
     .eq('gallery_id', id)
     .eq('is_deleted', false)
-    .order('created_at', { ascending: false });
+    .order('created_at', { ascending: true });
 
   if (photosError) {
     console.error('Error fetching photos:', photosError);

@@ -84,8 +84,10 @@ For production deployments (Vercel, etc.), set environment variables in your dep
 | `DATABASE_SERVICE_ROLE_KEY` | Database service role key | Yes |
 | `PORT` | Service port | No (default: 8081) |
 | `NODE_ENV` | Node environment | No (default: development) |
-| `UPLOAD_DIR` | Upload directory path | No (default: ./uploads) |
-| `PROCESSED_DIR` | Processed images directory | No (default: ./processed) |
+| `UPLOAD_DIR` | Upload directory path (container path) | No (default: /app/uploads) |
+| `PROCESSED_DIR` | Processed images directory (container path) | No (default: /app/processed) |
+| `UPLOAD_VOLUME` | Host path for uploads (external drive) | No (default: ./packages/image-service/uploads) |
+| `PROCESSED_VOLUME` | Host path for processed images (external drive) | No (default: ./packages/image-service/processed) |
 
 ## Docker Compose
 
@@ -94,6 +96,11 @@ When using Docker Compose, environment variables can be set in:
 1. `.env.local` file (gitignored)
 2. `docker-compose.yml` environment section
 3. Docker Compose override file (`.docker-compose.override.yml` - gitignored)
+
+### External Storage Configuration
+
+For configuring external drives or network storage for image files, see:
+- **[Docker External Storage Guide](./docker-external-storage.md)** - Complete guide for setting up external storage
 
 ## Security Notes
 

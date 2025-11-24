@@ -1,0 +1,80 @@
+name: Deploy to Local Machine
+
+on:
+  push:
+    branches:
+      - main
+      - master
+  workflow_dispatch: # Allow manual triggering
+
+jobs:
+  deploy:
+    runs-on: self-hosted # Uses your local machine as runner
+    
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+          cache: 'pnpm'
+
+      - name: Install pnpm
+        uses: pnpm/action-setup@v2
+        with:
+          version: 8
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Build application
+        run: pnpm build
+
+      - name: Stop existing containers
+        run: |
+          docker-compose down || true
+
+      - name: Rebuild and start containers
+        run: |
+          docker-compose build --no-cache
+          docker-compose up -d
+
+      - name: Wait for services to be healthy
+        run: |
+          echo "Waiting for image-service to be healthy..."
+          timeout=60
+          elapsed=0
+          while [ $elapsed -lt $timeout ]; do
+            if curl -f http://localhost:8081/health > /dev/null 2>&1; then
+              echo "Image service is healthy!"
+              exit 0
+            fi
+            echo "Waiting... ($elapsed/$timeout seconds)"
+            sleep 5
+            elapsed=$((elapsed + 5))
+          done
+          echo "Timeout waiting for service to be healthy"
+          exit 1
+
+      - name: Clean up old images
+        run: |
+          # Remove dangling images
+          docker image prune -f
+          # Remove old unused images (keep last 3)
+          docker images --format "{{.Repository}}:{{.Tag}}" | grep memories-image-service | tail -n +4 | xargs -r docker rmi || true
+
+      - name: Deployment summary
+        run: |
+          echo "## Deployment Complete ✅" >> $GITHUB_STEP_SUMMARY
+          echo "" >> $GITHUB_STEP_SUMMARY
+          echo "**Services:**" >> $GITHUB_STEP_SUMMARY
+          docker-compose ps >> $GITHUB_STEP_SUMMARY
+          echo "" >> $GITHUB_STEP_SUMMARY
+          echo "**Image Service Health:**" >> $GITHUB_STEP_SUMMARY
+          curl -s http://localhost:8081/health | jq . || echo "Health check failed" >> $GITHUB_STEP_SUMMARY
+
+

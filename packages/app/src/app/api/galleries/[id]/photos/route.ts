@@ -28,13 +28,13 @@ export async function GET(
       return NextResponse.json({ error: 'Gallery not found' }, { status: 404 });
     }
 
-    // Fetch photos
+    // Fetch photos - ordered by created_at ascending (oldest first)
     const { data: photos, error } = await auth
       .from('photos')
       .select('*')
       .eq('gallery_id', id)
       .eq('is_deleted', false)
-      .order('created_at', { ascending: false });
+      .order('created_at', { ascending: true });
 
     if (error) {
       return NextResponse.json({ error: error.message }, { status: 500 });

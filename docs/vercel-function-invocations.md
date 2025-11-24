@@ -237,3 +237,4 @@ Some pages make multiple database queries that could potentially be optimized:
 3. Add React cache for server components (medium impact)
 
 
+

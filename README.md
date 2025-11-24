@@ -311,6 +311,20 @@ docker-compose ps           # Check service status
 
 ## Deployment
 
+### Automatic Deployment to Local Machine (Free)
+
+Set up automatic deployment from GitHub to your local machine using a self-hosted runner:
+
+1. **Set up self-hosted runner**: See [GitHub Self-Hosted Deployment Guide](docs/github-self-hosted-deployment.md)
+2. **Push to GitHub**: Every push to `main` automatically deploys
+3. **Zero cost**: Uses free GitHub Actions with self-hosted runner
+
+**Quick Setup:**
+```bash
+# Run the setup script
+./scripts/setup-github-runner.sh
+```
+
 ### Next.js App (Vercel)
 
 1. Connect your repository to Vercel

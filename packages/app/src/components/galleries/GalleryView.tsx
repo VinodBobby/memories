@@ -1,15 +1,17 @@
 'use client';
 
-import { useState, useMemo } from 'react';
+import { useState, useMemo, useEffect } from 'react';
 import { useRouter } from 'next/navigation';
-import { Share2, ImageIcon } from 'lucide-react';
+import { Share2, ImageIcon, Trash2 } from 'lucide-react';
 import type { Gallery, Photo } from '@memories/shared';
 import HeaderWithProfile from '@/components/layout/HeaderWithProfile';
 import PhotoGrid from '@/components/photos/PhotoGrid';
 import PhotoUploadArea from '@/components/photos/PhotoUploadArea';
 import CoverPhotoSelector from '@/components/galleries/CoverPhotoSelector';
 import ShareGalleryModal from '@/components/galleries/ShareGalleryModal';
+import DeleteConfirmationModal from '@/components/common/DeleteConfirmationModal';
 import { Button } from '@/components/ui/button';
+import { getLocalStorageWithExpiry } from '@/lib/utils';
 
 interface GalleryViewProps {
   gallery: Gallery;
@@ -29,6 +31,27 @@ export default function GalleryView({
   const [showShareModal, setShowShareModal] = useState(false);
   const [showUploadArea, setShowUploadArea] = useState(false);
   const [coverPhotoId, setCoverPhotoId] = useState<string | null>(initialCoverPhotoId || null);
+  const [userRole, setUserRole] = useState<string | null>(null);
+  const [deletingGallery, setDeletingGallery] = useState(false);
+  const [showDeleteModal, setShowDeleteModal] = useState(false);
+
+  useEffect(() => {
+    // Get user role from localStorage (cached)
+    const role = getLocalStorageWithExpiry('user_role');
+    setUserRole(role);
+    
+    // Also fetch fresh role
+    fetch('/api/users/roles')
+      .then((res) => res.json())
+      .then((data) => {
+        if (data.role) {
+          setUserRole(data.role);
+        }
+      })
+      .catch(() => {
+        // Silently fail
+      });
+  }, []);
 
   const imageServiceUrl = process.env.NEXT_PUBLIC_IMAGE_SERVICE_URL || 'http://localhost:8081';
   const cdnUrl = process.env.NEXT_PUBLIC_CDN_URL;
@@ -81,6 +104,35 @@ export default function GalleryView({
     router.refresh();
   };
 
+  const handleDeleteClick = () => {
+    setShowDeleteModal(true);
+  };
+
+  const handleDeleteConfirm = async () => {
+    setShowDeleteModal(false);
+    setDeletingGallery(true);
+    try {
+      const response = await fetch(`/api/galleries/${gallery.id}`, {
+        method: 'DELETE',
+      });
+
+      if (response.ok) {
+        router.push('/galleries');
+      } else {
+        const error = await response.json();
+        alert(error.error || 'Failed to delete gallery');
+      }
+    } catch (error) {
+      console.error('Error deleting gallery:', error);
+      alert('Failed to delete gallery');
+    } finally {
+      setDeletingGallery(false);
+    }
+  };
+
+  // Check if user can delete gallery (creator or admin)
+  const canDeleteGallery = gallery.user_id === userId || userRole === 'admin';
+
   const photosWithCover = photos.map((photo) => ({
     ...photo,
     isCover: photo.id === coverPhoto?.id,
@@ -116,6 +168,19 @@ export default function GalleryView({
                   className="text-blue-600 border-blue-200 hover:bg-blue-50"
                 >
                   Change Cover
+                </Button>
+              )}
+              {canDeleteGallery && (
+                <Button
+                  onClick={handleDeleteClick}
+                  variant="outline"
+                  size="sm"
+                  disabled={deletingGallery}
+                  className="text-red-600 border-red-200 hover:bg-red-50"
+                >
+                  <Trash2 className="w-4 h-4 mr-2" />
+                  <span className="hidden sm:inline">Delete</span>
+                  <span className="sm:hidden">Delete</span>
                 </Button>
               )}
             </div>
@@ -160,7 +225,13 @@ export default function GalleryView({
             </div>
           )}
 
-          <PhotoGrid photos={photos} galleryId={gallery.id} coverPhotoId={coverPhotoId} />
+          <PhotoGrid 
+            photos={photos} 
+            galleryId={gallery.id} 
+            coverPhotoId={coverPhotoId}
+            userId={gallery.user_id}
+            userRole={userRole}
+          />
         </div>
       </main>
 
@@ -179,6 +250,17 @@ export default function GalleryView({
         onClose={() => setShowShareModal(false)}
         galleryId={gallery.id}
         galleryName={gallery.name}
+      />
+
+      {/* Delete confirmation modal */}
+      <DeleteConfirmationModal
+        isOpen={showDeleteModal}
+        onClose={() => setShowDeleteModal(false)}
+        onConfirm={handleDeleteConfirm}
+        title="Delete Gallery"
+        description="Are you sure you want to delete this gallery? All photos in this gallery will also be deleted."
+        itemName={gallery.name}
+        isLoading={deletingGallery}
       />
     </div>
   );

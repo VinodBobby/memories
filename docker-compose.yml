@@ -10,13 +10,16 @@ services:
     environment:
       - NODE_ENV=production
       - PORT=8081
-      - UPLOAD_DIR=/app/uploads
-      - PROCESSED_DIR=/app/processed
+      # Use environment variables for directories, or default to /app paths
+      - UPLOAD_DIR=${UPLOAD_DIR:-/app/uploads}
+      - PROCESSED_DIR=${PROCESSED_DIR:-/app/processed}
       - DATABASE_URL=${DATABASE_URL}
       - DATABASE_SERVICE_ROLE_KEY=${DATABASE_SERVICE_ROLE_KEY}
     volumes:
-      - ./packages/image-service/uploads:/app/uploads
-      - ./packages/image-service/processed:/app/processed
+      # Use environment variables for external drive paths, or default to local paths
+      # Example: UPLOAD_VOLUME=/mnt/external-drive/uploads PROCESSED_VOLUME=/mnt/external-drive/processed
+      - ${UPLOAD_VOLUME:-./packages/image-service/uploads}:${UPLOAD_DIR:-/app/uploads}
+      - ${PROCESSED_VOLUME:-./packages/image-service/processed}:${PROCESSED_DIR:-/app/processed}
     restart: unless-stopped
     healthcheck:
       test: ["CMD", "curl", "-f", "http://localhost:8081/health"]

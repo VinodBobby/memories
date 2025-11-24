@@ -20,11 +20,31 @@ export default function GalleriesPage() {
   const [isCreateModalOpen, setIsCreateModalOpen] = useState(false);
   const [galleries, setGalleries] = useState<GalleryWithCover[]>([]);
   const [loading, setLoading] = useState(true);
+  const [userRole, setUserRole] = useState<string | null>(null);
+  const [currentUserId, setCurrentUserId] = useState<string | null>(null);
   const auth = useAuth();
   const router = useRouter();
 
   useEffect(() => {
     fetchGalleries();
+    
+    // Get current user and role
+    auth.auth.getUser().then(({ data: { user } }) => {
+      if (user) {
+        setCurrentUserId(user.id);
+      }
+    });
+    
+    fetch('/api/users/roles')
+      .then((res) => res.json())
+      .then((data) => {
+        if (data.role) {
+          setUserRole(data.role);
+        }
+      })
+      .catch(() => {
+        // Silently fail
+      });
   }, []);
 
   const fetchGalleries = async () => {
@@ -125,7 +145,7 @@ export default function GalleriesPage() {
             <p className="text-foreground/60">Loading galleries...</p>
           </div>
         ) : galleries.length > 0 ? (
-          <GalleryGrid galleries={galleries} />
+          <GalleryGrid galleries={galleries} userRole={userRole} currentUserId={currentUserId} />
         ) : (
           <Card className="border-0 shadow-lg bg-white/95 backdrop-blur-sm">
             <CardContent className="pt-12 pb-12 text-center">

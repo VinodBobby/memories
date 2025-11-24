@@ -6,7 +6,11 @@ import type { ImageProcessingResult } from '@memories/shared';
 
 const THUMBNAIL_WIDTH = 300;
 const THUMBNAIL_HEIGHT = 300;
-const WEBP_QUALITY = 85;
+const WEBP_QUALITY = 75; // Default quality for large images
+const WEBP_QUALITY_SMALL = 85; // Higher quality for small images to preserve quality
+const MAX_WEBP_WIDTH = 1920; // Max width for full-size WebP to reduce file size
+const MAX_WEBP_HEIGHT = 1920; // Max height for full-size WebP
+const SMALL_IMAGE_THRESHOLD = 1280; // Images smaller than this are considered "small"
 
 export async function processImage(
   inputPath: string,
@@ -37,18 +41,56 @@ export async function processImage(
     throw new Error('Invalid image dimensions');
   }
 
+  // Check original file size to determine if it's already a small/low-quality image
+  const originalStats = await fs.stat(inputPath);
+  const originalSizeKB = originalStats.size / 1024;
+  const isSmallFile = originalSizeKB < 500; // Less than 500KB is considered small
+
   await fs.copyFile(inputPath, originalProcessedPath);
 
-  await image
-    .webp({ quality: WEBP_QUALITY })
+  // Determine if image is small (already below threshold dimensions)
+  // Small images should preserve quality better
+  const isSmallImage = 
+    (metadata.width! <= SMALL_IMAGE_THRESHOLD && 
+     metadata.height! <= SMALL_IMAGE_THRESHOLD) ||
+    isSmallFile; // Also consider file size
+
+  // Create optimized WebP with max dimensions to reduce file size
+  // If image is larger than MAX_WEBP_WIDTH/HEIGHT, resize it while maintaining aspect ratio
+  // If image is already small, don't resize it to preserve quality
+  const shouldResize = 
+    !isSmallImage && 
+    (metadata.width! > MAX_WEBP_WIDTH || metadata.height! > MAX_WEBP_HEIGHT);
+  
+  let webpImage = image.clone();
+  if (shouldResize) {
+    webpImage = webpImage.resize(MAX_WEBP_WIDTH, MAX_WEBP_HEIGHT, {
+      fit: 'inside', // Maintain aspect ratio, fit within bounds
+      withoutEnlargement: true, // Don't enlarge if smaller than max
+    });
+  }
+  
+  // Use higher quality for small images to preserve their quality
+  // Use standard quality for large images (they can afford compression)
+  const webpQuality = isSmallImage ? WEBP_QUALITY_SMALL : WEBP_QUALITY;
+  
+  await webpImage
+    .webp({ 
+      quality: webpQuality,
+      effort: 4, // Balance between compression and speed (0-6, 4 is good default)
+    })
     .toFile(webpPath);
 
+  // Create thumbnail
   await image
     .resize(THUMBNAIL_WIDTH, THUMBNAIL_HEIGHT, {
       fit: 'cover',
       position: 'center',
     })
-    .webp({ quality: 75 })
+    .webp({ 
+      quality: 70, // Slightly lower for thumbnails
+      effort: 4,
+    })
     .toFile(thumbnailPath);
 
   const stats = await fs.stat(webpPath);

@@ -47,3 +47,4 @@ export default function GalleriesList({ galleries }: GalleriesListProps) {
 
 
 
+

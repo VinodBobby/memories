@@ -15,6 +15,20 @@ const UPLOAD_DIR = process.env.UPLOAD_DIR || path.join(process.cwd(), 'uploads')
 const PROCESSED_DIR =
   process.env.PROCESSED_DIR || path.join(process.cwd(), 'processed');
 
+// Ensure directories exist on startup
+async function ensureDirectories() {
+  try {
+    await fs.mkdir(UPLOAD_DIR, { recursive: true });
+    await fs.mkdir(PROCESSED_DIR, { recursive: true });
+    console.log(`[Image Service] Directories initialized:`);
+    console.log(`  Upload: ${UPLOAD_DIR}`);
+    console.log(`  Processed: ${PROCESSED_DIR}`);
+  } catch (error) {
+    console.error('[Image Service] Failed to create directories:', error);
+    throw error;
+  }
+}
+
 // CORS configuration
 const allowedOrigins =
   process.env.ALLOWED_ORIGINS?.split(',').map((origin) => origin.trim()) || [
@@ -152,9 +166,17 @@ app.use((err: Error, req: express.Request, res: express.Response, next: express.
   res.status(500).json({ error: err.message || 'Internal server error' });
 });
 
-app.listen(PORT, () => {
-  console.log(`Image service running on port ${PORT}`);
-  console.log(`Upload directory: ${UPLOAD_DIR}`);
-  console.log(`Processed directory: ${PROCESSED_DIR}`);
-});
+// Start server after directories are initialized
+ensureDirectories()
+  .then(() => {
+    app.listen(PORT, () => {
+      console.log(`Image service running on port ${PORT}`);
+      console.log(`Upload directory: ${UPLOAD_DIR}`);
+      console.log(`Processed directory: ${PROCESSED_DIR}`);
+    });
+  })
+  .catch((error) => {
+    console.error('[Image Service] Critical: Cannot initialize directories', error);
+    process.exit(1);
+  });
 

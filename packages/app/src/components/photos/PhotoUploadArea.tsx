@@ -207,3 +207,4 @@ export default function PhotoUploadArea({ galleryId, onPhotosAdded, onCancel }: 
 }
 
 
+

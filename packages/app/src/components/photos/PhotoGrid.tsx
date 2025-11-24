@@ -1,25 +1,36 @@
 'use client';
 
 import { useState, useMemo } from 'react';
-import { Maximize2, Play } from 'lucide-react';
+import { Maximize2, Play, Trash2 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import FullscreenLightbox from '@/components/photos/FullscreenLightbox';
+import DeleteConfirmationModal from '@/components/common/DeleteConfirmationModal';
 import type { Photo } from '@memories/shared';
+import { useRouter } from 'next/navigation';
 
 interface PhotoGridProps {
   photos: Photo[];
   galleryId?: string;
   coverPhotoId?: string | null;
+  userId?: string; // Gallery owner user_id
+  userRole?: string | null; // Current user's role
 }
 
 interface PhotoWithSrc extends Photo {
-  src: string;
+  src: string; // Thumbnail for grid view
+  fullSizeSrc: string; // Full-size for fullscreen
   aspectRatio: number;
   isCover?: boolean;
 }
 
-export default function PhotoGrid({ photos, galleryId, coverPhotoId }: PhotoGridProps) {
+export default function PhotoGrid({ photos, galleryId, coverPhotoId, userId, userRole }: PhotoGridProps) {
   const [lightboxPhoto, setLightboxPhoto] = useState<{ photoId: string; autoplay: boolean } | null>(null);
+  const [deletingPhotoId, setDeletingPhotoId] = useState<string | null>(null);
+  const [deleteModal, setDeleteModal] = useState<{ isOpen: boolean; photo: PhotoWithSrc | null }>({
+    isOpen: false,
+    photo: null,
+  });
+  const router = useRouter();
 
   const imageServiceUrl = useMemo(
     () => process.env.NEXT_PUBLIC_IMAGE_SERVICE_URL || 'http://localhost:8081',
@@ -30,13 +41,29 @@ export default function PhotoGrid({ photos, galleryId, coverPhotoId }: PhotoGrid
 
   const photosWithSrc: PhotoWithSrc[] = useMemo(() => {
     return photos.map((photo) => {
-      let src = '';
-      if (cdnUrl && photo.webp_path) {
-        src = `${cdnUrl}/processed/${photo.webp_path}`;
+      // Use thumbnail for grid view (much smaller file size)
+      let thumbnailSrc = '';
+      if (cdnUrl && photo.thumbnail_path) {
+        thumbnailSrc = `${cdnUrl}/processed/${photo.thumbnail_path}`;
+      } else if (photo.thumbnail_path) {
+        thumbnailSrc = `${imageServiceUrl}/processed/${photo.thumbnail_path}`;
       } else if (photo.webp_path) {
-        src = `${imageServiceUrl}/processed/${photo.webp_path}`;
+        // Fallback to webp if thumbnail not available
+        thumbnailSrc = cdnUrl 
+          ? `${cdnUrl}/processed/${photo.webp_path}`
+          : `${imageServiceUrl}/processed/${photo.webp_path}`;
       } else if (photo.storage_path) {
-        src = `${imageServiceUrl}/${photo.storage_path}`;
+        thumbnailSrc = `${imageServiceUrl}/${photo.storage_path}`;
+      }
+
+      // Full-size WebP for fullscreen view
+      let fullSizeSrc = '';
+      if (cdnUrl && photo.webp_path) {
+        fullSizeSrc = `${cdnUrl}/processed/${photo.webp_path}`;
+      } else if (photo.webp_path) {
+        fullSizeSrc = `${imageServiceUrl}/processed/${photo.webp_path}`;
+      } else if (photo.storage_path) {
+        fullSizeSrc = `${imageServiceUrl}/${photo.storage_path}`;
       }
 
       // Calculate aspect ratio from width/height
@@ -44,7 +71,8 @@ export default function PhotoGrid({ photos, galleryId, coverPhotoId }: PhotoGrid
 
       return {
         ...photo,
-        src,
+        src: thumbnailSrc, // Use thumbnail for grid
+        fullSizeSrc, // Full-size for fullscreen
         aspectRatio,
         isCover: coverPhotoId ? photo.id === coverPhotoId : false,
       };
@@ -67,6 +95,51 @@ export default function PhotoGrid({ photos, galleryId, coverPhotoId }: PhotoGrid
     setLightboxPhoto({ photoId: photo.id, autoplay: true });
   };
 
+  const handleDeleteClick = (photo: PhotoWithSrc, e: React.MouseEvent) => {
+    e.stopPropagation();
+    setDeleteModal({ isOpen: true, photo });
+  };
+
+  const handleDeleteConfirm = async () => {
+    if (!deleteModal.photo) return;
+
+    const photoId = deleteModal.photo.id;
+    setDeletingPhotoId(photoId);
+    setDeleteModal({ isOpen: false, photo: null });
+
+    try {
+      const response = await fetch(`/api/photos/${photoId}`, {
+        method: 'DELETE',
+      });
+
+      if (response.ok) {
+        router.refresh();
+      } else {
+        const error = await response.json();
+        alert(error.error || 'Failed to delete photo');
+      }
+    } catch (error) {
+      console.error('Error deleting photo:', error);
+      alert('Failed to delete photo');
+    } finally {
+      setDeletingPhotoId(null);
+    }
+  };
+
+  // Check if user can delete photo (creator or admin)
+  // userId is the gallery owner, photo.user_id is the photo creator
+  // Both can delete, or admin can delete any
+  const canDeletePhoto = (photo: Photo) => {
+    if (!userId) return false;
+    
+    // User is creator of photo or gallery owner (both can delete)
+    const isCreator = photo.user_id === userId;
+    // User is admin (can delete any photo)
+    const isAdmin = userRole === 'admin';
+    
+    return isCreator || isAdmin;
+  };
+
   const currentLightboxPhoto = lightboxPhoto
     ? photosWithSrc.find((p) => p.id === lightboxPhoto.photoId)
     : null;
@@ -87,6 +160,8 @@ export default function PhotoGrid({ photos, galleryId, coverPhotoId }: PhotoGrid
                 style={{
                   aspectRatio: photo.aspectRatio || 1,
                 }}
+                loading="lazy"
+                decoding="async"
               />
               {photo.isCover && (
                 <div className="absolute top-2 left-2 bg-blue-600 text-white text-xs font-semibold px-2 py-1 rounded">
@@ -112,6 +187,18 @@ export default function PhotoGrid({ photos, galleryId, coverPhotoId }: PhotoGrid
                 >
                   <Play className="w-4 h-4" />
                 </Button>
+                {canDeletePhoto(photo) && (
+                  <Button
+                    size="icon"
+                    variant="ghost"
+                    onClick={(e) => handleDeleteClick(photo, e)}
+                    disabled={deletingPhotoId === photo.id}
+                    className="opacity-0 group-hover:opacity-100 transition-opacity bg-red-500 hover:bg-red-600 text-white"
+                    title="Delete photo"
+                  >
+                    <Trash2 className="w-4 h-4" />
+                  </Button>
+                )}
               </div>
             </div>
             <p className="text-xs text-foreground/60 mt-2 px-2 pb-2 truncate text-center">
@@ -125,7 +212,7 @@ export default function PhotoGrid({ photos, galleryId, coverPhotoId }: PhotoGrid
         <FullscreenLightbox
           photos={photosWithSrc.map((p) => ({
             id: p.id,
-            src: p.src,
+            src: p.fullSizeSrc || p.src, // Use full-size for fullscreen
             name: p.original_filename,
             isCover: p.isCover,
             aspectRatio: p.aspectRatio,
@@ -140,6 +227,16 @@ export default function PhotoGrid({ photos, galleryId, coverPhotoId }: PhotoGrid
           }}
         />
       )}
+
+      <DeleteConfirmationModal
+        isOpen={deleteModal.isOpen}
+        onClose={() => setDeleteModal({ isOpen: false, photo: null })}
+        onConfirm={handleDeleteConfirm}
+        title="Delete Photo"
+        description="Are you sure you want to delete this photo?"
+        itemName={deleteModal.photo?.original_filename}
+        isLoading={deletingPhotoId === deleteModal.photo?.id}
+      />
     </>
   );
 }

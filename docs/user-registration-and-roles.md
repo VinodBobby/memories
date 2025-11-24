@@ -67,6 +67,9 @@ After running the migration, you need to manually create the first admin user:
 
 ```sql
 -- Replace 'USER_ID_HERE' with the actual user ID from auth.users
+-- Make sure you're using the correct schema
+SET search_path TO api, public;
+
 INSERT INTO users (id, role)
 VALUES ('USER_ID_HERE', 'admin')
 ON CONFLICT (id) DO UPDATE SET role = 'admin';
@@ -76,6 +79,8 @@ To find your user ID:
 1. Sign up and log in
 2. Check the Supabase dashboard > Authentication > Users
 3. Copy the user ID (UUID)
+
+**For detailed instructions, see [Assign Admin Role Guide](./assign-admin-role.md)**
 
 ## Admin Features
 
