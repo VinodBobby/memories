@@ -7,8 +7,8 @@ RUN apt-get update && apt-get install -y \
   curl \
   && rm -rf /var/lib/apt/lists/*
 
-# Install pnpm globally
-RUN npm install -g pnpm
+# Install pnpm globally (version 9 to match lockfile version 9.0)
+RUN npm install -g pnpm@9
 
 # Copy root package files for monorepo setup
 COPY package.json pnpm-lock.yaml pnpm-workspace.yaml ./
