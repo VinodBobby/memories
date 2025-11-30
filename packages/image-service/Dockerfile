@@ -11,7 +11,7 @@ RUN apt-get update && apt-get install -y \
 RUN npm install -g pnpm@9
 
 # Copy root package files for monorepo setup
-COPY package.json pnpm-lock.yaml pnpm-workspace.yaml ./
+COPY package.json pnpm-lock.yaml pnpm-workspace.yaml tsconfig.json ./
 
 # Copy shared package files
 COPY packages/shared/package.json packages/shared/tsconfig.json ./packages/shared/
