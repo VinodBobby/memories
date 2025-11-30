@@ -1,4 +1,4 @@
-name: Deploy to Local Machine
+name: Deploy to Prodtion
 
 on:
   push:
@@ -10,7 +10,7 @@ on:
 jobs:
   deploy:
     runs-on: self-hosted # Uses your local machine as runner
-    
+
     steps:
       - name: Checkout code
         uses: actions/checkout@v4
@@ -76,5 +76,3 @@ jobs:
           echo "" >> $GITHUB_STEP_SUMMARY
           echo "**Image Service Health:**" >> $GITHUB_STEP_SUMMARY
           curl -s http://localhost:8081/health | jq . || echo "Health check failed" >> $GITHUB_STEP_SUMMARY
-
-
