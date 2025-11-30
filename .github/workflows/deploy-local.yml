@@ -38,8 +38,12 @@ jobs:
         run: pnpm install
         # In CI environments, --frozen-lockfile is the default behavior
 
-      - name: Build application
-        run: pnpm build
+      - name: Build shared and image-service packages
+        run: |
+          # Only build what's needed for the image-service Docker image
+          # Skip building the Next.js app (app package)
+          pnpm --filter shared build
+          pnpm --filter image-service build
 
       - name: Set up Docker Buildx
         uses: docker/setup-buildx-action@v3

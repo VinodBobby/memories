@@ -8,7 +8,7 @@ The deployment uses a two-stage CI/CD pipeline:
 
 **Stage 1: Build and Publish** (GitHub CI/CD)
 - Runs on GitHub-hosted runners (`ubuntu-latest`)
-- Builds the application
+- Builds only the image-service and shared packages (not the Next.js UI)
 - Builds and publishes Docker image to GitHub Container Registry
 - Creates multiple tags: `latest`, `{commit-sha}`, `{branch-name}`
 
@@ -105,12 +105,22 @@ Before deploying, you need to set up GitHub Secrets:
 1. Go to your repository → **Settings** → **Secrets and variables** → **Actions**
 2. Click **"New repository secret"**
 3. Add the following secrets:
-   - **Name**: `DATABASE_URL`
-     **Value**: Your database connection URL (e.g., `https://your-project.supabase.co`)
-   - **Name**: `DATABASE_SERVICE_ROLE_KEY`
-     **Value**: Your database service role key
 
-These secrets are used by the deployment workflow to configure the Docker containers.
+### Required for Build
+
+**Note**: The build process only builds the image-service and shared packages, not the Next.js UI. No environment variables are required for the build step since we're not building the Next.js app.
+
+### Required for Deployment (Docker Containers)
+
+These are used by the deployment workflow to configure the Docker containers:
+
+- **Name**: `DATABASE_URL`
+  **Value**: Your database connection URL (e.g., `https://your-project.supabase.co`)
+  
+- **Name**: `DATABASE_SERVICE_ROLE_KEY`
+  **Value**: Your database service role key
+
+**Note**: The build process only builds the image-service API, not the Next.js UI. Therefore, no `NEXT_PUBLIC_*` environment variables are needed for the build step.
 
 ## Step 5: Test Deployment
 
@@ -219,10 +229,15 @@ The production override uses the `DOCKER_IMAGE` environment variable set by the 
 ### Environment Variables
 
 The workflow uses GitHub Secrets for sensitive data:
+
+**For Build Stage:**
+- No environment variables required (only building image-service, not Next.js UI)
+
+**For Deploy Stage (Docker Containers):**
 - `DATABASE_URL`: Set in GitHub Secrets
 - `DATABASE_SERVICE_ROLE_KEY`: Set in GitHub Secrets
 
-These are automatically passed to Docker containers during deployment.
+**Important**: The build process only builds the image-service API and shared packages. The Next.js UI is not built as part of this workflow, so no `NEXT_PUBLIC_*` environment variables are needed.
 
 ## Troubleshooting
 
@@ -249,6 +264,14 @@ These are automatically passed to Docker containers during deployment.
 
 ### Build Failures
 
+**Problem**: Build job fails with TypeScript or build errors
+
+**Solutions:**
+1. Check the build logs for specific errors
+2. Verify all dependencies are correctly installed
+3. Ensure the shared package builds successfully before image-service
+4. Check for TypeScript errors in the image-service or shared packages
+
 **Problem**: Build job fails on GitHub CI/CD
 
 **Solutions:**
@@ -257,6 +280,7 @@ These are automatically passed to Docker containers during deployment.
 3. Check for build errors in the logs
 4. Verify Dockerfile is correct
 5. Check GitHub Container Registry permissions
+6. Ensure all required environment variables are set as GitHub Secrets
 
 **Problem**: Image not published
 

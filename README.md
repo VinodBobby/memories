@@ -340,7 +340,9 @@ The project uses a two-stage CI/CD pipeline:
 
 2. **Configure GitHub Secrets**:
    - Go to repository → Settings → Secrets and variables → Actions
-   - Add: `DATABASE_URL` and `DATABASE_SERVICE_ROLE_KEY`
+   - **Required for deployment** (when deploy job is enabled): `DATABASE_URL`, `DATABASE_SERVICE_ROLE_KEY`
+   
+   **Note**: No secrets are required for the build step since we only build the image-service API, not the Next.js UI.
 
 3. **Push to GitHub**: Every push to `main` automatically:
    - Builds and publishes Docker image (GitHub CI/CD)
