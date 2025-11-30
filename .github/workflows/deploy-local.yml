@@ -38,11 +38,44 @@ jobs:
         run: pnpm install
         # In CI environments, --frozen-lockfile is the default behavior
 
+      - name: Verify workspace setup
+        run: |
+          # Verify shared package is properly linked
+          echo "Verifying workspace packages..."
+          pnpm list --depth=0
+          echo ""
+          echo "Checking shared package location..."
+          ls -la packages/shared/ || echo "Shared package not found"
+          echo ""
+          echo "Checking image-service package location..."
+          ls -la packages/image-service/ || echo "Image-service package not found"
+
       - name: Build shared and image-service packages
         run: |
           # Only build what's needed for the image-service Docker image
           # Skip building the Next.js app (app package)
+          
+          # Build shared package first (required dependency)
+          echo "Building shared package..."
           pnpm --filter shared build
+          
+          # Verify shared package built correctly
+          if [ ! -f "packages/shared/dist/index.d.ts" ]; then
+            echo "Error: Shared package dist/index.d.ts not found"
+            ls -la packages/shared/dist/ || echo "dist folder does not exist"
+            exit 1
+          fi
+          
+          # Verify types are exported
+          echo "Verifying exported types..."
+          grep -q "Photo\|ImageProcessingResult" packages/shared/dist/index.d.ts || {
+            echo "Warning: Types may not be exported correctly"
+            echo "Contents of dist/index.d.ts:"
+            cat packages/shared/dist/index.d.ts || true
+          }
+          
+          # Build image-service (depends on shared)
+          echo "Building image-service package..."
           pnpm --filter image-service build
 
       - name: Set up Docker Buildx
