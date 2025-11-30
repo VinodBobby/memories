@@ -7,23 +7,26 @@ RUN apt-get update && apt-get install -y \
   curl \
   && rm -rf /var/lib/apt/lists/*
 
+# Install pnpm globally
+RUN npm install -g pnpm
+
 # Copy root package files for monorepo setup
 COPY package.json pnpm-lock.yaml pnpm-workspace.yaml ./
+
+# Copy shared package files
 COPY packages/shared/package.json packages/shared/tsconfig.json ./packages/shared/
 COPY packages/shared/src ./packages/shared/src
+
+# Copy image-service package files
 COPY packages/image-service/package.json packages/image-service/tsconfig.json ./packages/image-service/
-
-# Install pnpm and dependencies
-RUN npm install -g pnpm && pnpm install --frozen-lockfile
-
-# Copy image-service source code
 COPY packages/image-service/src ./packages/image-service/src
 
+# Install dependencies
+RUN pnpm install --frozen-lockfile
+
 # Build shared package first, then image-service
-WORKDIR /app
 RUN pnpm --filter shared build
-WORKDIR /app/packages/image-service
-RUN pnpm build
+RUN pnpm --filter image-service build
 
 EXPOSE 8081
 
