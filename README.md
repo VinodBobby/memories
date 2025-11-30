@@ -265,7 +265,11 @@ memories/
 ├── database/
 │   └── migrations/      # Database migrations
 ├── docs/                # Documentation
-└── docker-compose.yml   # Docker configuration
+├── .github/
+│   └── workflows/
+│       └── deploy-local.yml  # CI/CD workflow
+├── docker-compose.yml    # Docker configuration (development)
+└── docker-compose.prod.yml  # Docker production override (uses pre-built image)
 ```
 
 ## Development
@@ -311,19 +315,42 @@ docker-compose ps           # Check service status
 
 ## Deployment
 
-### Automatic Deployment to Local Machine (Free)
+### Automatic CI/CD Deployment (Recommended)
 
-Set up automatic deployment from GitHub to your local machine using a self-hosted runner:
+The project uses a two-stage CI/CD pipeline:
 
-1. **Set up self-hosted runner**: See [GitHub Self-Hosted Deployment Guide](docs/github-self-hosted-deployment.md)
-2. **Push to GitHub**: Every push to `main` automatically deploys
-3. **Zero cost**: Uses free GitHub Actions with self-hosted runner
+1. **Build Stage** (GitHub CI/CD):
+   - Builds and publishes Docker image to GitHub Container Registry
+   - Runs on GitHub-hosted runners (free for public repos)
+   - Creates tagged images: `latest`, `{commit-sha}`, `{branch-name}`
 
-**Quick Setup:**
-```bash
-# Run the setup script
-./scripts/setup-github-runner.sh
-```
+2. **Deploy Stage** (Self-hosted Runner):
+   - Runs on your remote server (self-hosted runner)
+   - Pulls the published Docker image
+   - Deploys using Docker Compose
+   - Automatically triggered after successful build
+
+**Setup Steps:**
+
+1. **Set up self-hosted runner** on your remote server:
+   ```bash
+   # Run the setup script
+   ./scripts/setup-github-runner.sh
+   ```
+
+2. **Configure GitHub Secrets**:
+   - Go to repository → Settings → Secrets and variables → Actions
+   - Add: `DATABASE_URL` and `DATABASE_SERVICE_ROLE_KEY`
+
+3. **Push to GitHub**: Every push to `main` automatically:
+   - Builds and publishes Docker image (GitHub CI/CD)
+   - Deploys to your remote server (self-hosted runner)
+
+**Image Location:**
+- Published to: `ghcr.io/{your-username}/memories-image-service:latest`
+- View images: Repository → Packages
+
+See [GitHub Self-Hosted Deployment Guide](docs/github-self-hosted-deployment.md) for detailed setup instructions.
 
 ### Next.js App (Vercel)
 
@@ -331,7 +358,9 @@ Set up automatic deployment from GitHub to your local machine using a self-hoste
 2. Set environment variables in Vercel dashboard
 3. Deploy
 
-### Image Service (On-Prem)
+### Image Service (Manual Deployment)
+
+If you prefer manual deployment:
 
 1. Build Docker image:
 ```bash

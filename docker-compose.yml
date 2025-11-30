@@ -3,8 +3,8 @@ version: '3.8'
 services:
   image-service:
     build:
-      context: ./packages/image-service
-      dockerfile: Dockerfile
+      context: .
+      dockerfile: ./packages/image-service/Dockerfile
     ports:
       - "8081:8081"
     environment:

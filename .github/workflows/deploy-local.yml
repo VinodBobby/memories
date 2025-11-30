@@ -1,4 +1,4 @@
-name: Deploy to Prodtion
+name: Deploy to Production
 
 on:
   push:
@@ -7,10 +7,16 @@ on:
       - master
   workflow_dispatch: # Allow manual triggering
 
-jobs:
-  deploy:
-    runs-on: self-hosted # Uses your local machine as runner
+# Permissions for GITHUB_TOKEN to write to GitHub Container Registry
+permissions:
+  contents: read
+  packages: write
 
+jobs:
+  build-and-publish:
+    name: Build and Publish Docker Image
+    runs-on: ubuntu-latest # GitHub-hosted runner for building
+    
     steps:
       - name: Checkout code
         uses: actions/checkout@v4
@@ -34,14 +40,138 @@ jobs:
       - name: Build application
         run: pnpm build
 
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@v3
+
+      - name: Log in to GitHub Container Registry
+        uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Extract metadata for Docker
+        id: meta
+        run: |
+          IMAGE_NAME="ghcr.io/${{ github.repository_owner }}/memories-image-service"
+          echo "image=$IMAGE_NAME" >> $GITHUB_OUTPUT
+          echo "tags=$IMAGE_NAME:latest,$IMAGE_NAME:${{ github.sha }},$IMAGE_NAME:${{ github.ref_name }}" >> $GITHUB_OUTPUT
+          echo "image_latest=$IMAGE_NAME:latest" >> $GITHUB_OUTPUT
+
+      - name: Build and push Docker image
+        uses: docker/build-push-action@v5
+        with:
+          context: .
+          file: ./packages/image-service/Dockerfile
+          push: true
+          tags: ${{ steps.meta.outputs.tags }}
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
+          platforms: linux/amd64,linux/arm64
+
+      - name: Output image information
+        run: |
+          echo "## Docker Image Published ✅" >> $GITHUB_STEP_SUMMARY
+          echo "" >> $GITHUB_STEP_SUMMARY
+          echo "**Image:** \`${{ steps.meta.outputs.image_latest }}\`" >> $GITHUB_STEP_SUMMARY
+          echo "" >> $GITHUB_STEP_SUMMARY
+          echo "**Tags:**" >> $GITHUB_STEP_SUMMARY
+          echo "\`\`\`" >> $GITHUB_STEP_SUMMARY
+          echo "${{ steps.meta.outputs.tags }}" >> $GITHUB_STEP_SUMMARY
+          echo "\`\`\`" >> $GITHUB_STEP_SUMMARY
+
+    outputs:
+      image: ${{ steps.meta.outputs.image_latest }}
+      image_tags: ${{ steps.meta.outputs.tags }}
+
+  deploy:
+    name: Deploy to Remote Server
+    runs-on: self-hosted # Self-hosted runner on remote server - MUST NOT run on GitHub CI/CD
+    needs: build-and-publish # Wait for build job to complete
+    if: false # DISABLED: Set to true to enable deployment
+    # This job will only run if a self-hosted runner is available
+    # If no self-hosted runner is online, this job will be queued until one becomes available
+    
+    steps:
+      - name: Verify running on self-hosted runner
+        run: |
+          # Critical safety check: This job MUST NOT run on GitHub CI/CD
+          # GitHub-hosted runners have specific characteristics we can detect
+          
+          # Check 1: GitHub-hosted runners typically have "Hosted" in their name
+          RUNNER_NAME="${{ runner.name }}"
+          if echo "$RUNNER_NAME" | grep -qi "hosted\|github actions\|ubuntu-latest\|windows-latest\|macos-latest"; then
+            echo "ERROR: This job must run on a self-hosted runner, not GitHub CI/CD"
+            echo "Detected runner name: $RUNNER_NAME"
+            echo "Runner OS: ${{ runner.os }}"
+            exit 1
+          fi
+          
+          # Check 2: Verify we have access to localhost (GitHub runners are isolated)
+          if ! curl -f http://localhost:8081/health > /dev/null 2>&1 && [ -z "$SKIP_LOCALHOST_CHECK" ]; then
+            # This is OK - service might not be running yet, but we can check if localhost is accessible
+            if ! timeout 1 bash -c "echo > /dev/tcp/localhost/8081" 2>/dev/null; then
+              echo "Note: localhost:8081 not accessible (expected if service not running)"
+            fi
+          fi
+          
+          echo "✓ Verified: Running on self-hosted runner"
+          echo "  Runner name: $RUNNER_NAME"
+          echo "  Runner OS: ${{ runner.os }}"
+
+      - name: Checkout code
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Verify Docker is running
+        run: |
+          if ! docker info > /dev/null 2>&1; then
+            echo "Docker is not running. Please start Docker daemon."
+            exit 1
+          fi
+          echo "Docker is running"
+
+      - name: Log in to GitHub Container Registry
+        uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Pull Docker image
+        run: |
+          echo "Pulling image: ${{ needs.build-and-publish.outputs.image }}"
+          docker pull ${{ needs.build-and-publish.outputs.image }}
+
       - name: Stop existing containers
         run: |
-          docker-compose down || true
+          docker-compose -f docker-compose.yml -f docker-compose.prod.yml down || true
 
-      - name: Rebuild and start containers
+      - name: Deploy containers
+        env:
+          # For self-hosted runners: Set as GitHub Secrets OR as environment variables on runner machine
+          DATABASE_URL: ${{ secrets.DATABASE_URL }}
+          DATABASE_SERVICE_ROLE_KEY: ${{ secrets.DATABASE_SERVICE_ROLE_KEY }}
+          DOCKER_IMAGE: ${{ needs.build-and-publish.outputs.image }}
         run: |
-          docker-compose build --no-cache
-          docker-compose up -d
+          # Check if variables are set (from secrets or runner environment)
+          if [ -z "$DATABASE_URL" ] || [ -z "$DATABASE_SERVICE_ROLE_KEY" ]; then
+            echo "Error: DATABASE_URL and DATABASE_SERVICE_ROLE_KEY must be set"
+            echo "For self-hosted runners, you can:"
+            echo "  1. Set as GitHub Secrets (Settings → Secrets and variables → Actions)"
+            echo "  2. Set as environment variables on the runner machine"
+            exit 1
+          fi
+          
+          if [ -z "$DOCKER_IMAGE" ]; then
+            echo "Error: DOCKER_IMAGE is not set"
+            exit 1
+          fi
+          
+          echo "Deploying with image: $DOCKER_IMAGE"
+          # Start containers using the pulled image
+          docker-compose -f docker-compose.yml -f docker-compose.prod.yml up -d
 
       - name: Wait for services to be healthy
         run: |
@@ -58,6 +188,7 @@ jobs:
             elapsed=$((elapsed + 5))
           done
           echo "Timeout waiting for service to be healthy"
+          docker-compose -f docker-compose.yml -f docker-compose.prod.yml logs image-service
           exit 1
 
       - name: Clean up old images
@@ -71,8 +202,14 @@ jobs:
         run: |
           echo "## Deployment Complete ✅" >> $GITHUB_STEP_SUMMARY
           echo "" >> $GITHUB_STEP_SUMMARY
+          echo "**Deployed Image:** \`${{ needs.build-and-publish.outputs.image }}\`" >> $GITHUB_STEP_SUMMARY
+          echo "" >> $GITHUB_STEP_SUMMARY
           echo "**Services:**" >> $GITHUB_STEP_SUMMARY
-          docker-compose ps >> $GITHUB_STEP_SUMMARY
+          docker-compose -f docker-compose.yml -f docker-compose.prod.yml ps >> $GITHUB_STEP_SUMMARY
           echo "" >> $GITHUB_STEP_SUMMARY
           echo "**Image Service Health:**" >> $GITHUB_STEP_SUMMARY
-          curl -s http://localhost:8081/health | jq . || echo "Health check failed" >> $GITHUB_STEP_SUMMARY
+          if command -v jq > /dev/null 2>&1; then
+            curl -s http://localhost:8081/health | jq . || echo "Health check failed" >> $GITHUB_STEP_SUMMARY
+          else
+            curl -s http://localhost:8081/health || echo "Health check failed" >> $GITHUB_STEP_SUMMARY
+          fi

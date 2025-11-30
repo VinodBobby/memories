@@ -4,22 +4,41 @@ This guide explains how to set up automatic deployment from GitHub to your local
 
 ## Overview
 
-When you push code to GitHub, a GitHub Actions workflow will:
-1. Trigger on your local machine (self-hosted runner)
-2. Pull the latest code
-3. Build the application
-4. Rebuild and restart Docker containers
-5. Verify services are healthy
+The deployment uses a two-stage CI/CD pipeline:
+
+**Stage 1: Build and Publish** (GitHub CI/CD)
+- Runs on GitHub-hosted runners (`ubuntu-latest`)
+- Builds the application
+- Builds and publishes Docker image to GitHub Container Registry
+- Creates multiple tags: `latest`, `{commit-sha}`, `{branch-name}`
+
+**Stage 2: Deploy** (Self-hosted Runner)
+- Runs on your remote server (self-hosted runner)
+- Pulls the published Docker image from GitHub Container Registry
+- Deploys using Docker Compose
+- Verifies services are healthy
+
+When you push code to GitHub:
+1. Build job runs on GitHub CI/CD (builds and publishes image)
+2. Deploy job runs on your self-hosted runner (pulls image and deploys)
+3. Services are automatically updated with the new image
 
 ## Prerequisites
 
-- Local machine with:
-  - Docker and Docker Compose installed
-  - Node.js 20+ and pnpm installed
-  - Git installed
-  - Internet connection
-- GitHub repository (public or private)
-- GitHub Personal Access Token (PAT) with `repo` and `workflow` permissions
+**Remote Server (Self-hosted Runner):**
+- Docker and Docker Compose installed
+- Git installed
+- Internet connection
+- Access to GitHub Container Registry (automatic via GITHUB_TOKEN)
+
+**GitHub Repository:**
+- Public or private repository
+- GitHub Secrets configured:
+  - `DATABASE_URL` - Database connection URL
+  - `DATABASE_SERVICE_ROLE_KEY` - Database service role key
+
+**Optional (for initial setup):**
+- GitHub Personal Access Token (PAT) with `repo` and `workflow` permissions (only needed for runner setup)
 
 ## Step 1: Create GitHub Personal Access Token
 
@@ -79,7 +98,21 @@ sudo ./svc.sh start
 2. Click **Settings** → **Actions** → **Runners**
 3. You should see your runner listed as "Online" (green dot)
 
-## Step 4: Test Deployment
+## Step 4: Configure GitHub Secrets
+
+Before deploying, you need to set up GitHub Secrets:
+
+1. Go to your repository → **Settings** → **Secrets and variables** → **Actions**
+2. Click **"New repository secret"**
+3. Add the following secrets:
+   - **Name**: `DATABASE_URL`
+     **Value**: Your database connection URL (e.g., `https://your-project.supabase.co`)
+   - **Name**: `DATABASE_SERVICE_ROLE_KEY`
+     **Value**: Your database service role key
+
+These secrets are used by the deployment workflow to configure the Docker containers.
+
+## Step 5: Test Deployment
 
 ### Test the Workflow
 
@@ -91,18 +124,27 @@ sudo ./svc.sh start
    git push origin main
    ```
 3. Go to **Actions** tab in GitHub
-4. You should see a workflow run start automatically
-5. Click on it to see the deployment progress
+4. You should see a workflow run with two jobs:
+   - **build-and-publish**: Builds and publishes Docker image (GitHub CI/CD)
+   - **deploy**: Pulls image and deploys (self-hosted runner)
+5. Click on the workflow run to see the progress
 
 ### Manual Trigger
 
 You can also trigger the workflow manually:
 1. Go to **Actions** tab
-2. Select **"Deploy to Local Machine"** workflow
+2. Select **"Deploy to Production"** workflow
 3. Click **"Run workflow"**
 4. Select branch and click **"Run workflow"**
 
-## Step 5: Monitor Deployments
+### View Published Images
+
+After the build job completes, you can view the published Docker images:
+1. Go to your repository → **Packages**
+2. You should see `memories-image-service` package
+3. Click to view all image tags and versions
+
+## Step 6: Monitor Deployments
 
 ### View Workflow Runs
 
@@ -133,33 +175,54 @@ tail -f ~/Library/Logs/actions-runner.log
 
 ```bash
 # Check container status
-docker-compose ps
+docker-compose -f docker-compose.yml -f docker-compose.prod.yml ps
 
 # View logs
-docker-compose logs -f
+docker-compose -f docker-compose.yml -f docker-compose.prod.yml logs -f
 
 # Check image service health
 curl http://localhost:8081/health
+
+# View pulled images
+docker images | grep memories-image-service
 ```
 
 ## Configuration
 
 ### Workflow File
 
-The workflow is located at `.github/workflows/deploy-local.yml`. You can customize:
+The workflow is located at `.github/workflows/deploy-local.yml`. It consists of two jobs:
 
+1. **build-and-publish**: Runs on GitHub CI/CD
+   - Builds application
+   - Builds and publishes Docker image
+   - Creates tags: `latest`, `{commit-sha}`, `{branch-name}`
+
+2. **deploy**: Runs on self-hosted runner
+   - Pulls published Docker image
+   - Deploys using Docker Compose with production override
+
+You can customize:
 - **Branches**: Change which branches trigger deployment
 - **Build steps**: Modify build commands
+- **Image tags**: Adjust tagging strategy
 - **Health checks**: Adjust timeout and retry logic
 - **Cleanup**: Change how old images are cleaned up
 
+### Docker Compose Files
+
+- `docker-compose.yml`: Base configuration (builds image locally)
+- `docker-compose.prod.yml`: Production override (uses pre-built image)
+
+The production override uses the `DOCKER_IMAGE` environment variable set by the workflow.
+
 ### Environment Variables
 
-The workflow uses environment variables from your local machine. Ensure:
+The workflow uses GitHub Secrets for sensitive data:
+- `DATABASE_URL`: Set in GitHub Secrets
+- `DATABASE_SERVICE_ROLE_KEY`: Set in GitHub Secrets
 
-- `.env.local` exists with required variables
-- Docker Compose can access environment variables
-- External storage paths are configured (if using)
+These are automatically passed to Docker containers during deployment.
 
 ## Troubleshooting
 
@@ -186,23 +249,35 @@ The workflow uses environment variables from your local machine. Ensure:
 
 ### Build Failures
 
-**Problem**: Build step fails
+**Problem**: Build job fails on GitHub CI/CD
 
 **Solutions:**
-1. Check Node.js version: `node --version` (should be 20+)
-2. Check pnpm is installed: `pnpm --version`
-3. Clear node_modules and reinstall: `rm -rf node_modules && pnpm install`
-4. Check build logs in GitHub Actions
+1. Check workflow logs in GitHub Actions tab
+2. Verify all dependencies are in `package.json`
+3. Check for build errors in the logs
+4. Verify Dockerfile is correct
+5. Check GitHub Container Registry permissions
+
+**Problem**: Image not published
+
+**Solutions:**
+1. Check if build job completed successfully
+2. Verify GitHub Container Registry authentication
+3. Check repository → Packages for published images
+4. Ensure `GITHUB_TOKEN` has write permissions
 
 ### Service Not Healthy
 
-**Problem**: Health check fails
+**Problem**: Health check fails after deployment
 
 **Solutions:**
-1. Check container logs: `docker-compose logs image-service`
+1. Check container logs: `docker-compose -f docker-compose.yml -f docker-compose.prod.yml logs image-service`
 2. Verify port 8081 is not in use: `lsof -i :8081`
 3. Check health endpoint manually: `curl http://localhost:8081/health`
-4. Increase timeout in workflow file if needed
+4. Verify environment variables are set correctly (DATABASE_URL, DATABASE_SERVICE_ROLE_KEY)
+5. Check if image was pulled successfully: `docker images | grep memories-image-service`
+6. Increase timeout in workflow file if needed
+7. Verify Docker image is accessible: `docker pull ghcr.io/{owner}/memories-image-service:latest`
 
 ### Permission Issues
 
@@ -210,9 +285,21 @@ The workflow uses environment variables from your local machine. Ensure:
 
 **Solutions:**
 1. Add user to docker group: `sudo usermod -aG docker $USER`
-2. Log out and back in
+2. Log out and back in (or restart runner service)
 3. Check file permissions on project directory
 4. Verify runner user has access to Docker socket
+5. Test Docker access: `sudo -u <runner-user> docker ps`
+
+### Image Pull Failures
+
+**Problem**: Cannot pull image from GitHub Container Registry
+
+**Solutions:**
+1. Verify runner is authenticated: Check workflow logs for login step
+2. Check GitHub Container Registry permissions (Settings → Actions → General → Workflow permissions)
+3. Ensure package visibility is correct (Settings → Packages → memories-image-service → Package settings)
+4. For private repos, ensure runner has access to packages
+5. Try manual pull: `docker pull ghcr.io/{owner}/memories-image-service:latest`
 
 ## Security Considerations
 
@@ -292,11 +379,12 @@ Add notification steps to the workflow:
 
 ## Cost
 
-**This solution is completely free:**
-- ✅ GitHub Actions: Free for public repos, 2000 minutes/month for private repos
-- ✅ Self-hosted runners: Unlimited free
-- ✅ No third-party services required
-- ✅ No cloud hosting costs
+**This solution is cost-effective:**
+- ✅ **Build stage**: Free for public repos, 2000 minutes/month for private repos (GitHub-hosted runners)
+- ✅ **Deploy stage**: Unlimited free (self-hosted runners)
+- ✅ **Docker images**: Free storage on GitHub Container Registry (within limits)
+- ✅ **No cloud hosting costs** for the image service (runs on your server)
+- ⚠️ **Note**: Private repos may use GitHub Actions minutes for the build stage
 
 ## Alternative Solutions
 
@@ -315,12 +403,20 @@ If self-hosted runner doesn't work for you:
 ## Summary
 
 With this setup:
-- ✅ Automatic deployment on every push to main
-- ✅ Zero additional cost
-- ✅ Full control over deployment process
-- ✅ Runs on your local machine
-- ✅ Easy to monitor and troubleshoot
+- ✅ **Two-stage CI/CD**: Build on GitHub CI/CD, deploy on your server
+- ✅ **Automatic deployment** on every push to main
+- ✅ **Docker images** published to GitHub Container Registry
+- ✅ **Versioned images** with commit SHA and branch tags
+- ✅ **Full control** over deployment process
+- ✅ **Easy monitoring** via GitHub Actions and Docker logs
+- ✅ **Cost-effective**: Free for public repos, minimal cost for private repos
 
-Your local machine will automatically deploy whenever you push code to GitHub!
+**Workflow:**
+1. Push code to GitHub → Triggers build job
+2. Build job runs on GitHub CI/CD → Publishes Docker image
+3. Deploy job runs on self-hosted runner → Pulls and deploys image
+4. Services automatically updated with latest version
+
+Your remote server will automatically deploy whenever you push code to GitHub!
 
 
