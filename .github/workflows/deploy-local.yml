@@ -52,7 +52,9 @@ jobs:
       - name: Extract metadata
         id: meta
         run: |
-          IMAGE_NAME="ghcr.io/${{ github.repository_owner }}/memories-image-service"
+          # Convert repository owner to lowercase (Docker requires lowercase tags)
+          OWNER=$(echo "${{ github.repository_owner }}" | tr '[:upper:]' '[:lower:]')
+          IMAGE_NAME="ghcr.io/${OWNER}/memories-image-service"
           echo "image=$IMAGE_NAME:latest" >> $GITHUB_OUTPUT
           echo "tags=$IMAGE_NAME:latest,$IMAGE_NAME:${{ github.sha }},$IMAGE_NAME:${{ github.ref_name }}" >> $GITHUB_OUTPUT
 
