@@ -35,7 +35,8 @@ jobs:
           cache: 'pnpm'
 
       - name: Install dependencies
-        run: pnpm install --frozen-lockfile
+        run: pnpm install
+        # In CI environments, --frozen-lockfile is the default behavior
 
       - name: Build application
         run: pnpm build
