@@ -31,14 +31,22 @@ function setCookie(
     maxAge?: number;
     expires?: Date;
     domain?: string;
-    sameSite?: 'lax' | 'strict' | 'none';
+    sameSite?: boolean | 'lax' | 'strict' | 'none';
     secure?: boolean;
   }
 ) {
   if (typeof document === 'undefined') return;
   let cookieString = `${name}=${encodeURIComponent(value)}`;
   cookieString += `; path=${options?.path ?? '/'}`;
-  cookieString += `; SameSite=${options?.sameSite ?? 'lax'}`;
+  
+  const sameSite = options?.sameSite;
+  if (sameSite !== undefined && sameSite !== false) {
+    const sameSiteValue = typeof sameSite === 'boolean' ? 'lax' : sameSite;
+    cookieString += `; SameSite=${sameSiteValue}`;
+  } else if (sameSite === undefined) {
+    cookieString += `; SameSite=lax`;
+  }
+  
   if (options?.maxAge !== undefined) {
     cookieString += `; Max-Age=${options.maxAge}`;
   }

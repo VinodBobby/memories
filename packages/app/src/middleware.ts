@@ -43,13 +43,6 @@ export async function middleware(request: NextRequest) {
           return request.cookies.get(name)?.value;
         },
         set(name, value, options) {
-          request.cookies.set({
-            name,
-            value,
-            ...options,
-            sameSite: 'lax',
-            path: '/',
-          });
           response.cookies.set(name, value, {
             ...options,
             sameSite: 'lax',
@@ -57,11 +50,6 @@ export async function middleware(request: NextRequest) {
           });
         },
         remove(name, options) {
-          request.cookies.delete({
-            name,
-            ...options,
-            path: '/',
-          });
           response.cookies.delete({
             name,
             ...options,
