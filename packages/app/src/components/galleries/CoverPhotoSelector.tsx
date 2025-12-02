@@ -71,7 +71,7 @@ export default function CoverPhotoSelector({ photos, onSelectCover, onClose }: C
               type="button"
               variant="outline"
               onClick={onClose}
-              className="flex-1 border-2 border-blue-200 hover:bg-blue-50 h-10 bg-transparent"
+              className="flex-1"
             >
               Close
             </Button>

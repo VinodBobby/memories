@@ -86,7 +86,7 @@ export default function ShareGalleryModal({ isOpen, onClose, galleryName, galler
           <div className="space-y-2 pt-4">
             <Button
               onClick={handleEmailShare}
-              className="w-full bg-gradient-to-r from-blue-600 to-teal-500 hover:from-blue-700 hover:to-teal-600 text-white font-medium"
+              className="w-full"
             >
               <Mail className="w-4 h-4 mr-2" />
               Share via Email

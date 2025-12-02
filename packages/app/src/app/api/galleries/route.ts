@@ -92,13 +92,16 @@ export async function POST(request: NextRequest) {
       return NextResponse.json({ error: 'Gallery name is required' }, { status: 400 });
     }
 
+    // Use creation date if event_date is not provided
+    const eventDateToUse = event_date || new Date().toISOString();
+
     const { data: gallery, error } = await auth
       .from('galleries')
       .insert({
         user_id: user.id,
         name: name.trim(),
         description: description?.trim() || null,
-        event_date: event_date || null,
+        event_date: eventDateToUse,
       })
       .select()
       .single();

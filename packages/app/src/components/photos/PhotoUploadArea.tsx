@@ -133,7 +133,6 @@ export default function PhotoUploadArea({ galleryId, onPhotosAdded, onCancel }: 
                 type="button"
                 onClick={() => document.getElementById('fileInput')?.click()}
                 disabled={uploading}
-                className="bg-gradient-to-r from-blue-600 to-teal-500 hover:from-blue-700 hover:to-teal-600 text-white font-semibold rounded-lg"
               >
                 Browse Files
               </Button>
@@ -187,7 +186,7 @@ export default function PhotoUploadArea({ galleryId, onPhotosAdded, onCancel }: 
                 }
               }}
               disabled={uploading}
-              className="flex-1 border-2 border-blue-200 hover:bg-blue-50 h-10"
+              className="flex-1"
             >
               Cancel
             </Button>
@@ -195,7 +194,7 @@ export default function PhotoUploadArea({ galleryId, onPhotosAdded, onCancel }: 
               type="button"
               onClick={handleUpload}
               disabled={uploading || selectedFiles.length === 0}
-              className="flex-1 bg-gradient-to-r from-blue-600 to-teal-500 hover:from-blue-700 hover:to-teal-600 text-white font-semibold h-10 rounded-lg"
+              className="flex-1"
             >
               {uploading ? 'Uploading...' : `Upload ${selectedFiles.length} Photo${selectedFiles.length !== 1 ? 's' : ''}`}
             </Button>

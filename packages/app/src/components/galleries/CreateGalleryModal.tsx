@@ -14,6 +14,7 @@ interface CreateGalleryModalProps {
 
 export default function CreateGalleryModal({ isOpen, onClose, onCreateGallery }: CreateGalleryModalProps) {
   const [galleryName, setGalleryName] = useState('');
+  const [eventDate, setEventDate] = useState('');
   const [loading, setLoading] = useState(false);
   const router = useRouter();
 
@@ -23,17 +24,23 @@ export default function CreateGalleryModal({ isOpen, onClose, onCreateGallery }:
 
     setLoading(true);
     try {
+      const eventDateIso = eventDate ? new Date(eventDate + 'T00:00:00').toISOString() : undefined;
+      
       const response = await fetch('/api/galleries', {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',
         },
-        body: JSON.stringify({ name: galleryName.trim() }),
+        body: JSON.stringify({ 
+          name: galleryName.trim(),
+          event_date: eventDateIso,
+        }),
       });
 
       if (response.ok) {
         const data = await response.json();
         setGalleryName('');
+        setEventDate('');
         onClose();
         // Trigger refresh callback if provided
         if (onCreateGallery) {
@@ -76,19 +83,32 @@ export default function CreateGalleryModal({ isOpen, onClose, onCreateGallery }:
             />
           </div>
 
+          <div className="space-y-2">
+            <label htmlFor="eventDate" className="text-sm font-semibold text-foreground">
+              Event Date <span className="text-muted-foreground font-normal">(optional)</span>
+            </label>
+            <Input
+              id="eventDate"
+              type="date"
+              value={eventDate}
+              onChange={(e) => setEventDate(e.target.value)}
+              className="h-11 border-2 border-blue-200 focus:border-blue-500 bg-blue-50/50 rounded-lg"
+            />
+          </div>
+
           <div className="flex gap-3 pt-4">
             <Button
               type="button"
               variant="outline"
               onClick={onClose}
-              className="flex-1 border-2 border-blue-200 hover:bg-blue-50 h-10 bg-transparent"
+              className="flex-1"
             >
               Cancel
             </Button>
             <Button
               type="submit"
               disabled={!galleryName.trim() || loading}
-              className="flex-1 bg-gradient-to-r from-blue-600 to-teal-500 hover:from-blue-700 hover:to-teal-600 text-white font-semibold h-10 rounded-lg"
+              className="flex-1"
             >
               {loading ? 'Creating...' : 'Create'}
             </Button>
