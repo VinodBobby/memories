@@ -20,12 +20,11 @@
     "kill:ports": "lsof -ti:8080 | xargs kill -9 2>/dev/null; lsof -ti:8081 | xargs kill -9 2>/dev/null; echo 'Ports 8080 and 8081 freed'"
   },
   "devDependencies": {
-    "@types/node": "^20.10.0",
-    "typescript": "^5.3.3"
+    "@types/node": "^25.0.1",
+    "typescript": "^5.9.3"
   },
   "engines": {
     "node": ">=18.0.0",
     "pnpm": ">=8.0.0"
   }
 }
-
