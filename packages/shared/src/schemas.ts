@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { isIP } from 'is-ip';
 
 export const createGallerySchema = z.object({
   name: z.string().min(1).max(255),
@@ -23,7 +24,10 @@ export const logVisitSchema = z.object({
   gallery_id: z.string().uuid().optional(),
   photo_id: z.string().uuid().optional(),
   device_id: z.string().min(1),
-  ip_address: z.string().regex(/^(?:(?:25[0-5]|2[0-4][0-9]|[01]?[0-9][0-9]?)\.){3}(?:25[0-5]|2[0-4][0-9]|[01]?[0-9][0-9]?)$|^([0-9a-fA-F]{1,4}:){7}[0-9a-fA-F]{1,4}$/).optional(),
+  ip_address: z
+    .string()
+    .nullish()
+    .refine((val) => val == null || isIP(val), { message: 'Invalid IP address' }),
   user_agent: z.string().optional(),
   referrer: z.string().url().optional(),
 });
