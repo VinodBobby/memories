@@ -25,8 +25,8 @@ export default async function LoginPage({
   return (
     <div className="min-h-screen bg-background flex flex-col">
       <div className="flex-1 flex items-center justify-center px-4 py-8">
-        <div className="w-full max-w-2xl">
-          <div className="grid md:grid-cols-2 gap-12 items-center">
+        <div className="w-full max-w-4xl">
+          <div className="grid md:grid-cols-2 gap-8 items-center">
             {/* Left side - Visual content */}
             <div className="hidden md:flex flex-col gap-8 items-center justify-center">
               <div className="space-y-3 text-center">
@@ -58,10 +58,10 @@ export default async function LoginPage({
 
             {/* Right side - Login form */}
             <div className="w-full">
-              <Card className="border border-border bg-card">
-                <CardHeader className="space-y-2">
-                  <CardTitle className="text-3xl font-bold text-foreground">Welcome Back</CardTitle>
-                  <CardDescription className="text-base">Sign in to continue sharing your memories</CardDescription>
+              <Card>
+                <CardHeader>
+                  <CardTitle>Welcome Back</CardTitle>
+                  <CardDescription>Sign in to continue sharing your memories</CardDescription>
                 </CardHeader>
 
                 <CardContent>

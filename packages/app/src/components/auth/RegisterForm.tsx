@@ -3,6 +3,9 @@
 import { useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { useAuth } from '@/hooks/useAuth';
+import { Button } from '@/components/ui/button';
+import { Input } from '@/components/ui/input';
+import { Lock, Mail, CheckCircle2 } from 'lucide-react';
 import Link from 'next/link';
 
 export default function RegisterForm() {
@@ -82,82 +85,96 @@ export default function RegisterForm() {
   };
 
   return (
-    <form className="mt-8 space-y-6" onSubmit={handleSubmit}>
+    <form onSubmit={handleSubmit} className="space-y-4">
       {error && (
-        <div className="bg-red-50 border border-red-200 text-red-700 px-4 py-3 rounded">
+        <div className="bg-red-50 border border-red-200 text-red-700 px-4 py-3 rounded-lg">
           {error}
         </div>
       )}
-      <div className="rounded-md shadow-sm space-y-4">
-        <div>
-          <label htmlFor="email" className="sr-only">
-            Email address
-          </label>
-          <input
+
+      {/* Email field */}
+      <div className="space-y-2">
+        <label htmlFor="email" className="text-sm font-semibold text-foreground">
+          Email Address
+        </label>
+        <div className="relative">
+          <Mail className="absolute left-3 top-1/2 -translate-y-1/2 w-5 h-5 text-blue-600/60" />
+          <Input
             id="email"
-            name="email"
             type="email"
-            autoComplete="email"
-            required
-            className="appearance-none relative block w-full px-3 py-2 border border-gray-300 placeholder-gray-500 text-gray-900 rounded-md focus:outline-none focus:ring-indigo-500 focus:border-indigo-500 focus:z-10 sm:text-sm"
-            placeholder="Email address"
+            placeholder="your@email.com"
             value={email}
             onChange={(e) => setEmail(e.target.value)}
+            className="pl-10 h-10"
+            required
+            autoComplete="email"
           />
         </div>
-        <div>
-          <label htmlFor="password" className="sr-only">
-            Password
-          </label>
-          <input
+      </div>
+
+      {/* Password field */}
+      <div className="space-y-2">
+        <label htmlFor="password" className="text-sm font-semibold text-foreground">
+          Password
+        </label>
+        <div className="relative">
+          <Lock className="absolute left-3 top-1/2 -translate-y-1/2 w-5 h-5 text-blue-600/60" />
+          <Input
             id="password"
-            name="password"
             type="password"
-            autoComplete="new-password"
-            required
-            minLength={6}
-            className="appearance-none relative block w-full px-3 py-2 border border-gray-300 placeholder-gray-500 text-gray-900 rounded-md focus:outline-none focus:ring-indigo-500 focus:border-indigo-500 focus:z-10 sm:text-sm"
-            placeholder="Password (min 6 characters)"
+            placeholder="••••••••"
             value={password}
             onChange={(e) => setPassword(e.target.value)}
-          />
-        </div>
-        <div>
-          <label htmlFor="confirmPassword" className="sr-only">
-            Confirm Password
-          </label>
-          <input
-            id="confirmPassword"
-            name="confirmPassword"
-            type="password"
-            autoComplete="new-password"
+            className="pl-10 h-10"
             required
             minLength={6}
-            className="appearance-none relative block w-full px-3 py-2 border border-gray-300 placeholder-gray-500 text-gray-900 rounded-md focus:outline-none focus:ring-indigo-500 focus:border-indigo-500 focus:z-10 sm:text-sm"
-            placeholder="Confirm password"
+            autoComplete="new-password"
+          />
+        </div>
+        <p className="text-xs text-muted-foreground">Minimum 6 characters</p>
+      </div>
+
+      {/* Confirm Password field */}
+      <div className="space-y-2">
+        <label htmlFor="confirmPassword" className="text-sm font-semibold text-foreground">
+          Confirm Password
+        </label>
+        <div className="relative">
+          <CheckCircle2 className="absolute left-3 top-1/2 -translate-y-1/2 w-5 h-5 text-blue-600/60" />
+          <Input
+            id="confirmPassword"
+            type="password"
+            placeholder="••••••••"
             value={confirmPassword}
             onChange={(e) => setConfirmPassword(e.target.value)}
+            className="pl-10 h-10"
+            required
+            minLength={6}
+            autoComplete="new-password"
           />
         </div>
       </div>
 
-      <div>
-        <button
-          type="submit"
-          disabled={loading}
-          className="group relative w-full flex justify-center py-2 px-4 border border-transparent text-sm font-medium rounded-md text-white bg-indigo-600 hover:bg-indigo-700 focus:outline-none focus:ring-2 focus:ring-offset-2 focus:ring-indigo-500 disabled:opacity-50"
-        >
-          {loading ? 'Creating account...' : 'Create account'}
-        </button>
-      </div>
+      {/* Create account button */}
+      <Button
+        type="submit"
+        disabled={loading}
+        className="w-full"
+      >
+        {loading ? 'Creating account...' : 'Create Account'}
+      </Button>
 
-      <div className="text-center">
-        <Link
-          href="/auth/login"
-          className="text-sm text-indigo-600 hover:text-indigo-500"
-        >
-          Already have an account? Sign in
-        </Link>
+      {/* Sign in link */}
+      <div className="pt-2 text-center">
+        <p className="text-sm text-foreground/60">
+          Already have an account?{' '}
+          <Link
+            href="/auth/login"
+            className="font-semibold text-blue-600 hover:text-teal-600 transition-colors"
+          >
+            Sign in
+          </Link>
+        </p>
       </div>
     </form>
   );

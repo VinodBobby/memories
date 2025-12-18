@@ -55,7 +55,7 @@ export default function DeleteConfirmationModal({
               onClick={onClose}
               variant="outline"
               disabled={isLoading}
-              className="flex-1 border-gray-200 text-foreground hover:bg-gray-50 bg-transparent"
+              className="flex-1"
             >
               Cancel
             </Button>

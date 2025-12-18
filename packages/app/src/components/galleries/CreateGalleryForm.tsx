@@ -5,6 +5,10 @@ import { useRouter } from 'next/navigation';
 import { useAuth } from '@/hooks/useAuth';
 import { useDatabase } from '@/hooks/useDatabase';
 import { createGallerySchema } from '@memories/shared';
+import { Button } from '@/components/ui/button';
+import { Input } from '@/components/ui/input';
+import { Card, CardContent } from '@/components/ui/card';
+import Link from 'next/link';
 
 export default function CreateGalleryForm() {
   const [name, setName] = useState('');
@@ -62,80 +66,88 @@ export default function CreateGalleryForm() {
   };
 
   return (
-    <form onSubmit={handleSubmit} className="bg-white rounded-lg shadow-md p-6">
-      {error && (
-        <div className="bg-red-50 border border-red-200 text-red-700 px-4 py-3 rounded mb-4">
-          {error}
-        </div>
-      )}
+    <Card>
+      <CardContent className="p-6">
+        <form onSubmit={handleSubmit} className="space-y-4">
+          {error && (
+            <div className="bg-red-50 border border-red-200 text-red-700 px-4 py-3 rounded-lg">
+              {error}
+            </div>
+          )}
 
-      <div className="space-y-4">
-        <div>
-          <label
-            htmlFor="name"
-            className="block text-sm font-medium text-gray-700 mb-1"
-          >
-            Gallery Name *
-          </label>
-          <input
-            id="name"
-            type="text"
-            required
-            value={name}
-            onChange={(e) => setName(e.target.value)}
-            className="w-full px-3 py-2 border border-gray-300 rounded-md focus:outline-none focus:ring-indigo-500 focus:border-indigo-500"
-          />
-        </div>
+          <div className="space-y-2">
+            <label
+              htmlFor="name"
+              className="text-sm font-semibold text-foreground"
+            >
+              Gallery Name *
+            </label>
+            <Input
+              id="name"
+              type="text"
+              required
+              value={name}
+              onChange={(e) => setName(e.target.value)}
+              className="h-10"
+              placeholder="e.g., Summer Vacation 2024"
+            />
+          </div>
 
-        <div>
-          <label
-            htmlFor="description"
-            className="block text-sm font-medium text-gray-700 mb-1"
-          >
-            Description
-          </label>
-          <textarea
-            id="description"
-            rows={4}
-            value={description}
-            onChange={(e) => setDescription(e.target.value)}
-            className="w-full px-3 py-2 border border-gray-300 rounded-md focus:outline-none focus:ring-indigo-500 focus:border-indigo-500"
-          />
-        </div>
+          <div className="space-y-2">
+            <label
+              htmlFor="description"
+              className="text-sm font-semibold text-foreground"
+            >
+              Description
+            </label>
+            <textarea
+              id="description"
+              rows={4}
+              value={description}
+              onChange={(e) => setDescription(e.target.value)}
+              className="w-full px-3 py-2 border border-input rounded-md focus:outline-none focus:ring-2 focus:ring-ring focus:ring-offset-2 bg-background text-foreground placeholder:text-muted-foreground"
+              placeholder="Optional description for your gallery"
+            />
+          </div>
 
-        <div>
-          <label
-            htmlFor="eventDate"
-            className="block text-sm font-medium text-gray-700 mb-1"
-          >
-            Event Date
-          </label>
-          <input
-            id="eventDate"
-            type="datetime-local"
-            value={eventDate}
-            onChange={(e) => setEventDate(e.target.value)}
-            className="w-full px-3 py-2 border border-gray-300 rounded-md focus:outline-none focus:ring-indigo-500 focus:border-indigo-500"
-          />
-        </div>
+          <div className="space-y-2">
+            <label
+              htmlFor="eventDate"
+              className="text-sm font-semibold text-foreground"
+            >
+              Event Date
+            </label>
+            <Input
+              id="eventDate"
+              type="datetime-local"
+              value={eventDate}
+              onChange={(e) => setEventDate(e.target.value)}
+              className="h-10"
+            />
+          </div>
 
-        <div className="flex gap-4">
-          <button
-            type="submit"
-            disabled={loading}
-            className="flex-1 bg-indigo-600 text-white px-4 py-2 rounded-md hover:bg-indigo-700 disabled:opacity-50"
-          >
-            {loading ? 'Creating...' : 'Create Gallery'}
-          </button>
-          <a
-            href="/galleries"
-            className="flex-1 bg-gray-200 text-gray-800 px-4 py-2 rounded-md hover:bg-gray-300 text-center"
-          >
-            Cancel
-          </a>
-        </div>
-      </div>
-    </form>
+          <div className="flex gap-3 pt-2">
+            <Button
+              type="submit"
+              disabled={loading}
+              className="flex-1"
+            >
+              {loading ? 'Creating...' : 'Create Gallery'}
+            </Button>
+            <Button
+              type="button"
+              variant="outline"
+              className="flex-1"
+              asChild
+            >
+              <Link href="/galleries">
+                Cancel
+              </Link>
+            </Button>
+          </div>
+        </form>
+      </CardContent>
+    </Card>
   );
 }
 

@@ -2,6 +2,8 @@
 
 import { useRouter } from 'next/navigation';
 import { useAuth } from '@/hooks/useAuth';
+import { Button } from '@/components/ui/button';
+import { LogOut } from 'lucide-react';
 
 export default function LogoutButton() {
   const router = useRouter();
@@ -14,12 +16,15 @@ export default function LogoutButton() {
   };
 
   return (
-    <button
+    <Button
       onClick={handleLogout}
-      className="text-gray-600 hover:text-gray-900 px-3 py-2 rounded-md text-sm"
+      variant="ghost"
+      size="sm"
+      className="text-muted-foreground hover:text-foreground"
     >
+      <LogOut className="w-4 h-4 mr-2" />
       Logout
-    </button>
+    </Button>
   );
 }
 

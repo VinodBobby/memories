@@ -1,6 +1,54 @@
-@tailwind base;
-@tailwind components;
-@tailwind utilities;
+@import "tailwindcss";
+
+@theme {
+  --color-background: oklch(100% 0 0);
+  --color-foreground: oklch(25% 0 0);
+  --color-card: oklch(100% 0 0);
+  --color-card-foreground: oklch(25% 0 0);
+  --color-popover: oklch(100% 0 0);
+  --color-popover-foreground: oklch(25% 0 0);
+  --color-primary: oklch(60% 0.2 250);
+  --color-primary-foreground: oklch(100% 0 0);
+  --color-secondary: oklch(97% 0.02 200);
+  --color-secondary-foreground: oklch(25% 0 0);
+  --color-muted: oklch(92% 0 0);
+  --color-muted-foreground: oklch(60% 0 0);
+  --color-accent: oklch(35% 0 0);
+  --color-accent-foreground: oklch(100% 0 0);
+  --color-destructive: oklch(65% 0.25 25);
+  --color-destructive-foreground: oklch(100% 0 0);
+  --color-border: oklch(92% 0 0);
+  --color-input: oklch(96% 0 0);
+  --color-ring: oklch(25% 0 0);
+  
+  --radius-lg: 0.5rem;
+  --radius-md: calc(0.5rem - 2px);
+  --radius-sm: calc(0.5rem - 4px);
+}
+
+@media (prefers-color-scheme: dark) {
+  @theme {
+    --color-background: oklch(15% 0 0);
+    --color-foreground: oklch(95% 0 0);
+    --color-card: oklch(20% 0 0);
+    --color-card-foreground: oklch(95% 0 0);
+    --color-popover: oklch(20% 0 0);
+    --color-popover-foreground: oklch(95% 0 0);
+    --color-primary: oklch(95% 0 0);
+    --color-primary-foreground: oklch(15% 0 0);
+    --color-secondary: oklch(30% 0 0);
+    --color-secondary-foreground: oklch(95% 0 0);
+    --color-muted: oklch(35% 0 0);
+    --color-muted-foreground: oklch(70% 0 0);
+    --color-accent: oklch(90% 0 0);
+    --color-accent-foreground: oklch(15% 0 0);
+    --color-destructive: oklch(65% 0.25 25);
+    --color-destructive-foreground: oklch(15% 0 0);
+    --color-border: oklch(30% 0 0);
+    --color-input: oklch(25% 0 0);
+    --color-ring: oklch(95% 0 0);
+  }
+}
 
 * {
   box-sizing: border-box;
@@ -18,56 +66,9 @@ body {
   overflow-x: hidden;
 }
 
-@layer base {
-  :root {
-    --background: 0 0% 100%;
-    --foreground: 0 0% 15%;
-    --card: 0 0% 100%;
-    --card-foreground: 0 0% 15%;
-    --popover: 0 0% 100%;
-    --popover-foreground: 0 0% 15%;
-    --primary: 221.2 83.2% 53.3%;
-    --primary-foreground: 0 0% 100%;
-    --secondary: 200 100% 97%;
-    --secondary-foreground: 0 0% 15%;
-    --muted: 0 0% 92%;
-    --muted-foreground: 0 0% 50%;
-    --accent: 0 0% 20%;
-    --accent-foreground: 0 0% 100%;
-    --destructive: 0 84.2% 60.2%;
-    --destructive-foreground: 0 0% 100%;
-    --border: 0 0% 92%;
-    --input: 0 0% 96%;
-    --ring: 0 0% 15%;
-    --radius: 0.5rem;
-  }
-
-  .dark {
-    --background: 0 0% 8%;
-    --foreground: 0 0% 95%;
-    --card: 0 0% 12%;
-    --card-foreground: 0 0% 95%;
-    --popover: 0 0% 12%;
-    --popover-foreground: 0 0% 95%;
-    --primary: 0 0% 95%;
-    --primary-foreground: 0 0% 8%;
-    --secondary: 0 0% 20%;
-    --secondary-foreground: 0 0% 95%;
-    --muted: 0 0% 25%;
-    --muted-foreground: 0 0% 65%;
-    --accent: 0 0% 90%;
-    --accent-foreground: 0 0% 8%;
-    --destructive: 0 84.2% 60.2%;
-    --destructive-foreground: 0 0% 8%;
-    --border: 0 0% 20%;
-    --input: 0 0% 16%;
-    --ring: 0 0% 95%;
-  }
-}
-
 body {
-  background: hsl(var(--background));
-  color: hsl(var(--foreground));
+  background: var(--color-background);
+  color: var(--color-foreground);
   font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "Roboto", "Oxygen", "Ubuntu", "Cantarell", "Fira Sans",
     "Droid Sans", "Helvetica Neue", sans-serif;
   -webkit-font-smoothing: antialiased;

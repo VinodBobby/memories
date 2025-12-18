@@ -62,12 +62,12 @@ export default function CreateGalleryModal({ isOpen, onClose, onCreateGallery }:
 
   return (
     <Dialog open={isOpen} onOpenChange={onClose}>
-      <DialogContent className="sm:max-w-md border-0 bg-white/95 backdrop-blur-sm shadow-2xl">
+      <DialogContent className="sm:max-w-md">
         <DialogHeader>
-          <DialogTitle className="text-2xl font-bold text-foreground">Create New Gallery</DialogTitle>
+          <DialogTitle>Create New Gallery</DialogTitle>
         </DialogHeader>
 
-        <form onSubmit={handleSubmit} className="space-y-4 mt-4">
+        <form onSubmit={handleSubmit} className="space-y-4">
           <div className="space-y-2">
             <label htmlFor="galleryName" className="text-sm font-semibold text-foreground">
               Gallery Name
@@ -78,7 +78,7 @@ export default function CreateGalleryModal({ isOpen, onClose, onCreateGallery }:
               placeholder="e.g., Summer Vacation 2024"
               value={galleryName}
               onChange={(e) => setGalleryName(e.target.value)}
-              className="h-11 border-2 border-blue-200 focus:border-blue-500 bg-blue-50/50 rounded-lg"
+              className="h-10"
               autoFocus
             />
           </div>
@@ -92,11 +92,11 @@ export default function CreateGalleryModal({ isOpen, onClose, onCreateGallery }:
               type="date"
               value={eventDate}
               onChange={(e) => setEventDate(e.target.value)}
-              className="h-11 border-2 border-blue-200 focus:border-blue-500 bg-blue-50/50 rounded-lg"
+              className="h-10"
             />
           </div>
 
-          <div className="flex gap-3 pt-4">
+          <div className="flex gap-3 pt-2">
             <Button
               type="button"
               variant="outline"
