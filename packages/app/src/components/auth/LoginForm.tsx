@@ -151,7 +151,7 @@ export default function LoginForm() {
 
       {/* Forgot password link */}
       <div className="flex justify-end">
-        <a href="#" className="text-sm text-blue-600 hover:text-teal-600 font-medium transition-colors">
+        <a href="#" className="text-sm pb-2 text-blue-600 hover:text-teal-600 font-medium transition-colors">
           Forgot password?
         </a>
       </div>
@@ -171,18 +171,18 @@ export default function LoginForm() {
           <div className="w-full border-t border-border"></div>
         </div>
         <div className="relative flex justify-center text-xs">
-          <span className="px-2 bg-card text-muted-foreground">Or continue with</span>
+          <span className="p-2 bg-card text-muted-foreground">Or continue with</span>
         </div>
       </div>
 
       {/* OAuth providers */}
-      <div className="grid grid-cols-2 gap-2">
+      <div className="grid grid-cols-2 gap-3">
         <Button
           type="button"
           variant="outline"
           onClick={() => handleOAuthSignIn('google')}
           disabled={!!oauthLoading}
-          className="h-10 w-full border border-input bg-background hover:bg-accent hover:text-accent-foreground"
+          className="h-10 w-full border border-input bg-background hover:bg-accent hover:text-accent-foreground gap-2"
         >
           {oauthLoading === 'google' ? (
             <span className="text-sm">Loading...</span>
@@ -216,7 +216,7 @@ export default function LoginForm() {
           variant="outline"
           onClick={() => handleOAuthSignIn('azure')}
           disabled={!!oauthLoading}
-          className="h-10 w-full border border-input bg-background hover:bg-accent hover:text-accent-foreground"
+          className="h-10 w-full border border-input bg-background hover:bg-accent hover:text-accent-foreground gap-2"
         >
           {oauthLoading === 'azure' ? (
             <span className="text-sm">Loading...</span>
@@ -238,7 +238,7 @@ export default function LoginForm() {
           variant="outline"
           onClick={() => handleOAuthSignIn('facebook')}
           disabled={!!oauthLoading}
-          className="h-10 w-full border border-input bg-background hover:bg-accent hover:text-accent-foreground"
+          className="h-10 w-full border border-input bg-background hover:bg-accent hover:text-accent-foreground gap-2"
         >
           {oauthLoading === 'facebook' ? (
             <span className="text-sm">Loading...</span>
@@ -257,7 +257,7 @@ export default function LoginForm() {
           variant="outline"
           onClick={() => handleOAuthSignIn('twitter')}
           disabled={!!oauthLoading}
-          className="h-10 w-full border border-input bg-background hover:bg-accent hover:text-accent-foreground"
+          className="h-10 w-full border border-input bg-background hover:bg-accent hover:text-accent-foreground gap-2"
         >
           {oauthLoading === 'twitter' ? (
             <span className="text-sm">Loading...</span>
@@ -276,7 +276,7 @@ export default function LoginForm() {
           variant="outline"
           onClick={() => handleOAuthSignIn('github')}
           disabled={!!oauthLoading}
-          className="h-10 w-full border border-input bg-background hover:bg-accent hover:text-accent-foreground"
+          className="h-10 w-full border border-input bg-background hover:bg-accent hover:text-accent-foreground gap-2"
         >
           {oauthLoading === 'github' ? (
             <span className="text-sm">Loading...</span>
@@ -295,7 +295,7 @@ export default function LoginForm() {
           variant="outline"
           onClick={() => handleOAuthSignIn('apple')}
           disabled={!!oauthLoading}
-          className="h-10 w-full border border-input bg-background hover:bg-accent hover:text-accent-foreground"
+          className="h-10 w-full border border-input bg-background hover:bg-accent hover:text-accent-foreground gap-2"
         >
           {oauthLoading === 'apple' ? (
             <span className="text-sm">Loading...</span>
@@ -311,7 +311,7 @@ export default function LoginForm() {
       </div>
 
       {/* Sign up link */}
-      <div className="pt-2 text-center">
+      <div className="pt-4 text-center">
         <p className="text-sm text-foreground/60">
           Don't have an account?{' '}
           <Link

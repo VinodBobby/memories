@@ -46,28 +46,27 @@ export default function ShareGalleryModal({ isOpen, onClose, galleryName, galler
 
   return (
     <Dialog open={isOpen} onOpenChange={onClose}>
-      <DialogContent className="sm:max-w-md bg-white/95 backdrop-blur-sm border-blue-200">
+      <DialogContent className="sm:max-w-md bg-card/95 backdrop-blur-sm border-border">
         <DialogHeader>
           <DialogTitle className="text-xl font-semibold text-foreground">Share Gallery</DialogTitle>
-          <DialogDescription className="text-foreground/60">Share "{galleryName}" with others</DialogDescription>
+          <DialogDescription className="text-muted-foreground">Share "{galleryName}" with others</DialogDescription>
         </DialogHeader>
 
         <div className="space-y-4 py-4">
           {/* Share URL Section */}
           <div>
-            <label className="text-sm font-medium text-foreground/70 mb-2 block">Gallery Link</label>
+            <label className="text-sm font-medium text-muted-foreground mb-2 block">Gallery Link</label>
             <div className="flex gap-2">
               <input
                 type="text"
                 value={shareUrl}
                 readOnly
-                className="flex-1 px-3 py-2 rounded-lg border border-blue-200 bg-white text-sm text-foreground/70 focus:outline-none"
+                className="flex-1 px-3 py-2 rounded-lg border border-border bg-input text-sm text-foreground focus:outline-none focus:ring-2 focus:ring-ring"
               />
               <Button
                 onClick={handleCopyLink}
                 variant="outline"
                 size="sm"
-                className="border-blue-200 hover:bg-blue-50 bg-transparent"
               >
                 {copied ? (
                   <>
@@ -96,7 +95,7 @@ export default function ShareGalleryModal({ isOpen, onClose, galleryName, galler
               <Button
                 onClick={handleNativeShare}
                 variant="outline"
-                className="w-full border-blue-200 text-foreground hover:bg-blue-50 bg-transparent"
+                className="w-full"
               >
                 More Options
               </Button>

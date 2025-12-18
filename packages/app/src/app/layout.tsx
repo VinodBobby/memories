@@ -2,6 +2,8 @@ import type { Metadata } from 'next';
 import { Inter } from 'next/font/google';
 import './globals.css';
 import SessionVisitLogger from '@/components/analytics/SessionVisitLogger';
+import { ThemeProvider } from '@/components/theme/ThemeProvider';
+import { ThemeScript } from '@/components/theme/theme-script';
 
 const inter = Inter({
   subsets: ['latin'],
@@ -21,10 +23,15 @@ export default function RootLayout({
   children: React.ReactNode;
 }) {
   return (
-    <html lang="en" className={inter.variable}>
+    <html lang="en" className={inter.variable} suppressHydrationWarning>
+      <head>
+        <ThemeScript />
+      </head>
       <body className={inter.className}>
-        <SessionVisitLogger />
-        {children}
+        <ThemeProvider>
+          <SessionVisitLogger />
+          {children}
+        </ThemeProvider>
       </body>
     </html>
   );

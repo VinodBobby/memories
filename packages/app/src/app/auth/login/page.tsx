@@ -71,9 +71,9 @@ export default async function LoginPage({
                     </div>
                   )}
                   {confirmEmail && (
-                    <div className="bg-blue-50 border border-blue-200 text-blue-700 px-4 py-3 rounded-lg mb-5 text-sm">
+                    <div className="bg-primary/10 border border-primary/30 text-foreground px-4 py-3 rounded-lg mb-5 text-sm">
                       <p className="font-semibold">Email confirmation required</p>
-                      <p className="mt-1">
+                      <p className="mt-1 text-muted-foreground">
                         Please check your email and click the confirmation link to activate your account. Once
                         confirmed, you can sign in below.
                       </p>

@@ -9,10 +9,10 @@ export default function GalleriesList({ galleries }: GalleriesListProps) {
   if (galleries.length === 0) {
     return (
       <div className="text-center py-12">
-        <p className="text-gray-500 mb-4">No galleries yet.</p>
+        <p className="text-muted-foreground mb-4">No galleries yet.</p>
         <Link
           href="/galleries/new"
-          className="text-indigo-600 hover:text-indigo-700"
+          className="text-primary hover:underline"
         >
           Create your first gallery
         </Link>
@@ -26,16 +26,16 @@ export default function GalleriesList({ galleries }: GalleriesListProps) {
         <Link
           key={gallery.id}
           href={`/galleries/${gallery.id}`}
-          className="bg-white rounded-lg shadow-md p-6 hover:shadow-lg transition-shadow"
+          className="bg-card rounded-lg shadow-md p-6 hover:shadow-lg transition-shadow border border-border"
         >
-          <h2 className="text-xl font-semibold text-gray-900 mb-2">
+          <h2 className="text-xl font-semibold text-foreground mb-2">
             {gallery.name}
           </h2>
           {gallery.description && (
-            <p className="text-gray-600 text-sm mb-4">{gallery.description}</p>
+            <p className="text-muted-foreground text-sm mb-4">{gallery.description}</p>
           )}
           {gallery.event_date && (
-            <p className="text-gray-500 text-xs">
+            <p className="text-muted-foreground text-xs">
               {new Date(gallery.event_date).toLocaleDateString()}
             </p>
           )}

@@ -103,7 +103,7 @@ export default function PhotoUploadArea({ galleryId, onPhotosAdded, onCancel }: 
       {/* Drag and drop area */}
       <Card
         className={`border-2 border-dashed transition-all ${
-          isDragActive ? 'border-blue-500 bg-blue-50 shadow-lg' : 'border-blue-200 bg-white/50'
+          isDragActive ? 'border-primary bg-primary/10 shadow-lg' : 'border-border bg-card/50'
         }`}
         onDragEnter={handleDrag}
         onDragLeave={handleDrag}
@@ -112,12 +112,12 @@ export default function PhotoUploadArea({ galleryId, onPhotosAdded, onCancel }: 
       >
         <CardContent className="pt-8 pb-8 text-center">
           <div className="space-y-4">
-            <div className="w-16 h-16 mx-auto bg-blue-100 rounded-full flex items-center justify-center">
-              <Upload className="w-8 h-8 text-blue-600" />
+            <div className="w-16 h-16 mx-auto bg-primary/20 rounded-full flex items-center justify-center">
+              <Upload className="w-8 h-8 text-primary" />
             </div>
             <div>
               <p className="text-lg font-semibold text-foreground mb-1">Drag and drop your photos here</p>
-              <p className="text-sm text-foreground/60 mb-4">or</p>
+              <p className="text-sm text-muted-foreground mb-4">or</p>
             </div>
             <label htmlFor="fileInput">
               <input
@@ -137,7 +137,7 @@ export default function PhotoUploadArea({ galleryId, onPhotosAdded, onCancel }: 
                 Browse Files
               </Button>
             </label>
-            <p className="text-xs text-foreground/50">Supported formats: JPG, PNG, WebP, GIF</p>
+            <p className="text-xs text-muted-foreground">Supported formats: JPG, PNG, WebP, GIF</p>
           </div>
         </CardContent>
       </Card>

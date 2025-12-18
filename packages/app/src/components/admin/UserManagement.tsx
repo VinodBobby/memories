@@ -134,7 +134,7 @@ export default function UserManagement() {
                         onChange={(e) =>
                           updateRole(user.id, e.target.value as UserRole)
                         }
-                        className="text-sm border-2 border-blue-200 rounded-md focus:ring-2 focus:ring-blue-500 focus:border-blue-500 bg-background text-foreground px-2 py-1"
+                        className="text-sm border-2 border-border rounded-md focus:ring-2 focus:ring-ring focus:border-ring bg-background text-foreground px-2 py-1"
                       >
                         <option value="user">User</option>
                         <option value="admin">Admin</option>

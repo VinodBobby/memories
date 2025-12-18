@@ -34,10 +34,10 @@ export default function CoverPhotoSelector({ photos, onSelectCover, onClose }: C
 
   return (
     <div className="fixed inset-0 bg-black/50 backdrop-blur-sm z-50 flex items-center justify-center p-4">
-      <div className="bg-white rounded-xl shadow-2xl w-full max-w-2xl max-h-[90vh] overflow-y-auto">
-        <div className="sticky top-0 flex items-center justify-between p-6 border-b border-blue-200/50 bg-white">
+      <div className="bg-card rounded-xl shadow-2xl w-full max-w-2xl max-h-[90vh] overflow-y-auto border border-border">
+        <div className="sticky top-0 flex items-center justify-between p-6 border-b border-border bg-card">
           <h2 className="text-xl font-bold text-foreground">Select Cover Photo</h2>
-          <button onClick={onClose} className="text-foreground/50 hover:text-foreground transition-colors">
+          <button onClick={onClose} className="text-muted-foreground hover:text-foreground transition-colors">
             <X className="w-6 h-6" />
           </button>
         </div>
@@ -48,7 +48,7 @@ export default function CoverPhotoSelector({ photos, onSelectCover, onClose }: C
               <button key={photo.id} onClick={() => onSelectCover(photo.id)} className="group relative">
                 <div
                   className={`relative w-full h-32 sm:h-40 rounded-lg overflow-hidden ${
-                    photo.isCover ? 'ring-2 ring-blue-500 shadow-lg' : 'hover:shadow-md transition-shadow'
+                    photo.isCover ? 'ring-2 ring-primary shadow-lg' : 'hover:shadow-md transition-shadow'
                   }`}
                 >
                   <img
@@ -57,8 +57,8 @@ export default function CoverPhotoSelector({ photos, onSelectCover, onClose }: C
                     className="w-full h-full object-cover group-hover:scale-105 transition-transform"
                   />
                   {photo.isCover && (
-                    <div className="absolute inset-0 bg-blue-500/20 flex items-center justify-center">
-                      <div className="text-white font-bold text-sm bg-blue-600 px-3 py-1 rounded">Current Cover</div>
+                    <div className="absolute inset-0 bg-primary/20 flex items-center justify-center">
+                      <div className="text-primary-foreground font-bold text-sm bg-primary px-3 py-1 rounded">Current Cover</div>
                     </div>
                   )}
                 </div>
@@ -66,7 +66,7 @@ export default function CoverPhotoSelector({ photos, onSelectCover, onClose }: C
             ))}
           </div>
 
-          <div className="mt-6 flex gap-3 pt-6 border-t border-blue-200/50">
+          <div className="mt-6 flex gap-3 pt-6 border-t border-border">
             <Button
               type="button"
               variant="outline"

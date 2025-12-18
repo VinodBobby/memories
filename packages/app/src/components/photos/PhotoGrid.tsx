@@ -82,7 +82,7 @@ export default function PhotoGrid({ photos, galleryId, coverPhotoId, userId, use
   if (photos.length === 0) {
     return (
       <div className="text-center py-12">
-        <p className="text-foreground/60">No photos in this gallery yet.</p>
+        <p className="text-muted-foreground">No photos in this gallery yet.</p>
       </div>
     );
   }
@@ -164,7 +164,7 @@ export default function PhotoGrid({ photos, galleryId, coverPhotoId, userId, use
                 decoding="async"
               />
               {photo.isCover && (
-                <div className="absolute top-2 left-2 bg-blue-600 text-white text-xs font-semibold px-2 py-1 rounded">
+                <div className="absolute top-2 left-2 bg-primary text-primary-foreground text-xs font-semibold px-2 py-1 rounded">
                   Cover
                 </div>
               )}
@@ -173,7 +173,7 @@ export default function PhotoGrid({ photos, galleryId, coverPhotoId, userId, use
                   size="icon"
                   variant="ghost"
                   onClick={() => handleFullscreen(photo)}
-                  className="opacity-0 group-hover:opacity-100 transition-opacity bg-white hover:bg-gray-100 text-slate-700"
+                  className="opacity-0 group-hover:opacity-100 transition-opacity bg-card hover:bg-accent text-foreground"
                   title="Fullscreen"
                 >
                   <Maximize2 className="w-4 h-4" />
@@ -182,7 +182,7 @@ export default function PhotoGrid({ photos, galleryId, coverPhotoId, userId, use
                   size="icon"
                   variant="ghost"
                   onClick={() => handleAutoplay(photo)}
-                  className="opacity-0 group-hover:opacity-100 transition-opacity bg-white hover:bg-gray-100 text-slate-700"
+                  className="opacity-0 group-hover:opacity-100 transition-opacity bg-card hover:bg-accent text-foreground"
                   title="Autoplay slideshow"
                 >
                   <Play className="w-4 h-4" />
@@ -193,7 +193,7 @@ export default function PhotoGrid({ photos, galleryId, coverPhotoId, userId, use
                     variant="ghost"
                     onClick={(e) => handleDeleteClick(photo, e)}
                     disabled={deletingPhotoId === photo.id}
-                    className="opacity-0 group-hover:opacity-100 transition-opacity bg-red-500 hover:bg-red-600 text-white"
+                    className="opacity-0 group-hover:opacity-100 transition-opacity bg-destructive hover:bg-destructive/90 text-destructive-foreground"
                     title="Delete photo"
                   >
                     <Trash2 className="w-4 h-4" />
@@ -201,7 +201,7 @@ export default function PhotoGrid({ photos, galleryId, coverPhotoId, userId, use
                 )}
               </div>
             </div>
-            <p className="text-xs text-foreground/60 mt-2 px-2 pb-2 truncate text-center">
+            <p className="text-xs text-muted-foreground mt-2 px-2 pb-2 truncate text-center">
               {photo.original_filename}
             </p>
           </div>

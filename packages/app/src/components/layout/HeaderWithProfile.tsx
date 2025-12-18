@@ -13,6 +13,7 @@ import {
 } from "@/components/ui/dropdown-menu"
 import { Avatar, AvatarImage, AvatarFallback } from "@/components/ui/avatar"
 import { useAuth } from "@/hooks/useAuth"
+import ThemeToggle from "@/components/theme/ThemeToggle"
 
 interface HeaderWithProfileProps {
   title?: string
@@ -94,7 +95,9 @@ export default function HeaderWithProfile({ title, showBackButton = false, onBac
           {title && <h2 className="text-lg font-semibold text-foreground ml-4">{title}</h2>}
         </div>
 
-        <DropdownMenu open={isOpen} onOpenChange={setIsOpen}>
+        <div className="flex items-center gap-2">
+          <ThemeToggle />
+          <DropdownMenu open={isOpen} onOpenChange={setIsOpen}>
           <DropdownMenuTrigger asChild>
             <Button variant="ghost" size="icon" className="rounded-full w-9 h-9 flex-shrink-0">
               <Avatar className="w-9 h-9 flex-shrink-0">
@@ -145,6 +148,7 @@ export default function HeaderWithProfile({ title, showBackButton = false, onBac
             </DropdownMenuItem>
           </DropdownMenuContent>
         </DropdownMenu>
+        </div>
       </div>
     </header>
   )
