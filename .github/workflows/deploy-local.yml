@@ -11,6 +11,7 @@ permissions:
   contents: read
   packages: write
   actions: read
+  secrets: read
 
 jobs:
   build-and-publish:
@@ -164,7 +165,14 @@ jobs:
           PORT: 8081
         run: |
           if [ -z "$DATABASE_URL" ] || [ -z "$DATABASE_SERVICE_ROLE_KEY" ]; then
-            echo "Error: DATABASE_URL and DATABASE_SERVICE_ROLE_KEY must be set"
+            echo "::error::Missing required GitHub Secrets"
+            echo "Please configure the following secrets in your repository:"
+            echo "  - Settings → Secrets and variables → Actions → New repository secret"
+            echo ""
+            [ -z "$DATABASE_URL" ] && echo "  ❌ DATABASE_URL (e.g., https://your-project.supabase.co)"
+            [ -z "$DATABASE_SERVICE_ROLE_KEY" ] && echo "  ❌ DATABASE_SERVICE_ROLE_KEY (your Supabase service role key)"
+            echo ""
+            echo "See docs/github-self-hosted-deployment.md for detailed instructions"
             exit 1
           fi
           docker-compose -f docker-compose.yml -f docker-compose.prod.yml up -d
