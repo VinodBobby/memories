@@ -83,7 +83,7 @@ jobs:
     name: Deploy to Remote Server
     runs-on: self-hosted
     needs: build-and-publish
-    if: false # Set to true to enable deployment
+    if: true # Enabled for automated deployment
     
     steps:
       - name: Verify self-hosted runner
