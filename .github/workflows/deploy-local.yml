@@ -16,7 +16,7 @@ jobs:
   build-and-publish:
     name: Build and Publish Docker Image
     runs-on: ubuntu-latest
-    
+
     steps:
       - name: Checkout code
         uses: actions/checkout@v4
@@ -88,12 +88,12 @@ jobs:
     needs: build-and-publish
     timeout-minutes: 30
     environment: Production
-    
+
     steps:
       - name: Checkout code
         uses: actions/checkout@v4
         continue-on-error: true
-          
+
       - name: Capture environment and diagnostics
         run: |
           echo "::group::Runner Environment"
@@ -105,18 +105,18 @@ jobs:
           echo "Home: $HOME"
           echo "PATH: $PATH"
           echo "::endgroup::"
-          
+
           echo "::group::System Information"
           uname -a
           echo "Shell: $SHELL"
           which bash || echo "bash not found"
           which sh || echo "sh not found"
           echo "::endgroup::"
-          
+
           echo "::group::Directory Contents"
           ls -la
           echo "::endgroup::"
-          
+
           echo "::group::Runner Work Directory"
           if [ -d "$HOME/actions-runner/_work" ]; then
             ls -la "$HOME/actions-runner/_work" || echo "Cannot list work directory"
@@ -124,7 +124,7 @@ jobs:
             echo "Work directory does not exist: $HOME/actions-runner/_work"
           fi
           echo "::endgroup::"
-          
+
       - name: Verify self-hosted runner
         run: |
           if echo "${{ runner.name }}" | grep -qiE "hosted|github actions|ubuntu-latest|windows-latest|macos-latest"; then
@@ -162,6 +162,41 @@ jobs:
       - name: Pull Docker image
         run: docker pull ${{ needs.build-and-publish.outputs.image }}
 
+      - name: Verify USB drive mount
+        run: |
+          if [ ! -d "/media/usbdrive" ]; then
+            echo "::error::USB drive not mounted at /media/usbdrive"
+            echo "Please ensure the USB drive is mounted:"
+            echo "  mount | grep usbdrive"
+            exit 1
+          fi
+          echo "✅ USB drive found at /media/usbdrive"
+          df -h /media/usbdrive || true
+
+      - name: Create storage directories on USB drive
+        run: |
+          # Create directories if they don't exist
+          sudo mkdir -p /media/usbdrive/memories/uploads
+          sudo mkdir -p /media/usbdrive/memories/processed
+
+          # Set permissions (allow Docker to access)
+          # USB drives mounted with fuseblk may need root or specific permissions
+          sudo chmod -R 777 /media/usbdrive/memories
+
+          # Try to set ownership to current user if possible
+          # If USB is mounted with root ownership, this may fail but that's OK
+          if [ -n "$USER" ] && id "$USER" >/dev/null 2>&1; then
+            sudo chown -R $USER:$USER /media/usbdrive/memories 2>/dev/null || {
+              echo "⚠️  Could not change ownership (USB may be root-owned, which is OK for Docker)"
+            }
+          fi
+
+          echo "✅ Storage directories created:"
+          ls -la /media/usbdrive/memories/ || true
+
+          # Verify write access
+          touch /media/usbdrive/memories/.test-write 2>/dev/null && rm /media/usbdrive/memories/.test-write && echo "✅ Write access verified" || echo "⚠️  Write access test failed (may need sudo for Docker)"
+
       - name: Stop existing containers
         run: docker compose -f docker-compose.yml -f docker-compose.prod.yml down || true
 
@@ -170,10 +205,10 @@ jobs:
           DATABASE_URL: ${{ secrets.DATABASE_URL }}
           DATABASE_SERVICE_ROLE_KEY: ${{ secrets.DATABASE_SERVICE_ROLE_KEY }}
           DOCKER_IMAGE: ${{ needs.build-and-publish.outputs.image }}
-          UPLOAD_VOLUME: ${{ secrets.UPLOAD_VOLUME }}
-          PROCESSED_VOLUME: ${{ secrets.PROCESSED_VOLUME }}
-          UPLOAD_DIR: ${{ secrets.UPLOAD_DIR || '/app/uploads' }}
-          PROCESSED_DIR: ${{ secrets.PROCESSED_DIR || '/app/processed' }}
+          UPLOAD_VOLUME_SECRET: ${{ secrets.UPLOAD_VOLUME }}
+          PROCESSED_VOLUME_SECRET: ${{ secrets.PROCESSED_VOLUME }}
+          UPLOAD_DIR_SECRET: ${{ secrets.UPLOAD_DIR }}
+          PROCESSED_DIR_SECRET: ${{ secrets.PROCESSED_DIR }}
           NODE_ENV: production
           PORT: 8081
         run: |
@@ -188,6 +223,19 @@ jobs:
             echo "See docs/github-self-hosted-deployment.md for detailed instructions"
             exit 1
           fi
+
+          # Set default USB drive paths if not provided in secrets
+          export UPLOAD_VOLUME="${UPLOAD_VOLUME_SECRET:-/media/usbdrive/memories/uploads}"
+          export PROCESSED_VOLUME="${PROCESSED_VOLUME_SECRET:-/media/usbdrive/memories/processed}"
+          export UPLOAD_DIR="${UPLOAD_DIR_SECRET:-/app/uploads}"
+          export PROCESSED_DIR="${PROCESSED_DIR_SECRET:-/app/processed}"
+
+          echo "Using storage volumes:"
+          echo "  UPLOAD_VOLUME: $UPLOAD_VOLUME"
+          echo "  PROCESSED_VOLUME: $PROCESSED_VOLUME"
+          echo "  UPLOAD_DIR: $UPLOAD_DIR"
+          echo "  PROCESSED_DIR: $PROCESSED_DIR"
+
           docker compose -f docker-compose.yml -f docker-compose.prod.yml up -d
 
       - name: Wait for health check
@@ -203,6 +251,20 @@ jobs:
           echo "Health check timeout"
           docker compose -f docker-compose.yml -f docker-compose.prod.yml logs image-service
           exit 1
+
+      - name: Verify volume mounts
+        run: |
+          echo "::group::Volume Mount Verification"
+          echo "Checking if volumes are correctly mounted in container..."
+          docker compose -f docker-compose.yml -f docker-compose.prod.yml exec -T image-service ls -la /app/processed | head -10 || echo "Could not list processed directory"
+          docker compose -f docker-compose.yml -f docker-compose.prod.yml exec -T image-service ls -la /app/uploads | head -10 || echo "Could not list uploads directory"
+          echo "::endgroup::"
+
+          echo "::group::Host Directory Verification"
+          echo "Checking host directories..."
+          ls -la /media/usbdrive/memories/processed | head -10 || echo "Could not list host processed directory"
+          ls -la /media/usbdrive/memories/uploads | head -10 || echo "Could not list host uploads directory"
+          echo "::endgroup::"
 
       - name: Clean up old images
         run: |

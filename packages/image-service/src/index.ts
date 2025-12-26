@@ -11,9 +11,12 @@ import { createPhotoRecord } from './db-client';
 
 const app = express();
 const PORT = process.env.PORT || 8081;
-const UPLOAD_DIR = process.env.UPLOAD_DIR || path.join(process.cwd(), 'uploads');
-const PROCESSED_DIR =
-  process.env.PROCESSED_DIR || path.join(process.cwd(), 'processed');
+const UPLOAD_DIR = process.env.UPLOAD_DIR
+  ? path.resolve(process.env.UPLOAD_DIR)
+  : path.join(process.cwd(), 'uploads');
+const PROCESSED_DIR = process.env.PROCESSED_DIR
+  ? path.resolve(process.env.PROCESSED_DIR)
+  : path.join(process.cwd(), 'processed');
 
 // Ensure directories exist on startup
 async function ensureDirectories() {
@@ -80,7 +83,7 @@ app.get('/health', async (req, res) => {
       const db = getClient();
       const { error } = await db.from('galleries').select('id').limit(1);
       health.checks.database = error ? 'error' : 'ok';
-    } catch (error) {
+    } catch {
       health.checks.database = 'error';
     }
 
@@ -158,11 +161,64 @@ app.post('/api/upload', upload.single('file'), async (req, res) => {
   }
 });
 
-app.use('/processed', express.static(PROCESSED_DIR));
+// Custom handler for processed images with better error handling and logging
+app.use('/processed', async (req, res, next) => {
+  // Only handle GET requests
+  if (req.method !== 'GET') {
+    return next();
+  }
 
-app.use((err: Error, req: express.Request, res: express.Response, next: express.NextFunction) => {
-  console.error('Error:', err);
-  res.status(500).json({ error: err.message || 'Internal server error' });
+  try {
+    // Extract the file path after /processed/
+    const requestedFile = req.path.replace(/^\/processed\//, '').replace(/^\//, '');
+    if (!requestedFile) {
+      return next();
+    }
+
+    const filePath = path.join(PROCESSED_DIR, requestedFile);
+    
+    // Security: ensure the resolved path is within PROCESSED_DIR
+    const resolvedPath = path.resolve(filePath);
+    const resolvedDir = path.resolve(PROCESSED_DIR);
+    if (!resolvedPath.startsWith(resolvedDir)) {
+      return res.status(403).json({ error: 'Forbidden' });
+    }
+
+    // Check if file exists
+    let stats;
+    try {
+      stats = await fs.stat(resolvedPath);
+      if (!stats.isFile()) {
+        return res.status(404).json({ error: 'Not a file' });
+      }
+    } catch {
+      return res.status(404).json({
+        error: 'File not found',
+        path: req.path,
+      });
+    }
+
+    // Set proper headers
+    if (resolvedPath.endsWith('.webp')) {
+      res.setHeader('Content-Type', 'image/webp');
+    }
+    res.setHeader('Cache-Control', 'public, max-age=31536000, immutable');
+    res.setHeader('ETag', `"${stats.mtime.getTime()}"`);
+    
+    // Serve the file
+    res.sendFile(resolvedPath);
+  } catch (error) {
+    console.error('[Image Service] Error serving file:', error instanceof Error ? error.message : error);
+    res.status(500).json({
+      error: 'Internal server error',
+    });
+  }
+});
+
+// eslint-disable-next-line @typescript-eslint/no-unused-vars
+app.use((err: Error, _req: express.Request, res: express.Response, _next: express.NextFunction) => {
+  console.error('[Image Service] Error:', err.message || err);
+  res.status(500).json({ error: 'Internal server error' });
 });
 
 // Start server after directories are initialized
