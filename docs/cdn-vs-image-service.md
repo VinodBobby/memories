@@ -152,16 +152,22 @@ NEXT_PUBLIC_IMAGE_SERVICE_URL=http://localhost:8081
 
 ## Cache Configuration
 
-When using CDN URL, configure caching headers:
+The image service automatically sets optimal caching headers:
 
-**Cloudflare**:
-- Cache-Control: `public, max-age=31538080, immutable`
-- Cache everything: `images.yourdomain.com/processed/*`
+**Cache-Control Headers**:
+- `public, max-age=315360000, immutable` (10 years, effectively no expiry)
+- Set automatically by the image service for all processed images
+
+**Cache-Busting Strategy**:
+- Content-based hashing: Each processed image includes a SHA-256 hash in the filename
+- Format: `{uuid}-{filename}-{hash}.webp` (16-character hash)
+- When image content changes, hash changes → new filename → automatic cache invalidation
+- Enables aggressive caching with automatic cache busting
 
 **Why immutable?**
-- Images use UUID-based filenames
-- Filenames change on upload (automatic cache invalidation)
-- Safe to cache forever
+- Images use content-based hashed filenames
+- Filenames change when content changes (automatic cache invalidation)
+- Safe to cache indefinitely until content changes
 
 ## Best Practices
 

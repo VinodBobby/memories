@@ -1,6 +1,7 @@
 import sharp from 'sharp';
 import path from 'path';
 import fs from 'fs/promises';
+import { createHash } from 'crypto';
 import { v4 as uuidv4 } from 'uuid';
 import type { ImageProcessingResult } from '@memories/shared';
 
@@ -93,16 +94,36 @@ export async function processImage(
     })
     .toFile(thumbnailPath);
 
-  const stats = await fs.stat(webpPath);
+  // Compute content hashes for cache busting
+  const [webpHash, thumbnailHash] = await Promise.all([
+    computeFileHash(webpPath),
+    computeFileHash(thumbnailPath),
+  ]);
+
+  // Rename files to include hash for cache busting
+  const webpPathWithHash = path.join(processedDir, `${fileId}-${baseName}-${webpHash}.webp`);
+  const thumbnailPathWithHash = path.join(processedDir, `${fileId}-${baseName}-thumb-${thumbnailHash}.webp`);
+
+  await Promise.all([
+    fs.rename(webpPath, webpPathWithHash),
+    fs.rename(thumbnailPath, thumbnailPathWithHash),
+  ]);
+
+  const stats = await fs.stat(webpPathWithHash);
 
   return {
     original_path: path.relative(processedDir, originalProcessedPath),
-    webp_path: path.relative(processedDir, webpPath),
-    thumbnail_path: path.relative(processedDir, thumbnailPath),
+    webp_path: path.relative(processedDir, webpPathWithHash),
+    thumbnail_path: path.relative(processedDir, thumbnailPathWithHash),
     width: metadata.width,
     height: metadata.height,
     file_size: stats.size,
   };
+}
+
+async function computeFileHash(filePath: string): Promise<string> {
+  const fileBuffer = await fs.readFile(filePath);
+  return createHash('sha256').update(fileBuffer).digest('hex').substring(0, 16);
 }
 
 async function ensureDirectory(dir: string): Promise<void> {

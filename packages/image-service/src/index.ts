@@ -41,13 +41,30 @@ const allowedOrigins =
 const corsOptions = {
   origin: allowedOrigins.includes('*') ? true : allowedOrigins,
   credentials: false,
-  methods: ['GET', 'POST', 'OPTIONS'],
-  allowedHeaders: ['Content-Type', 'Authorization'],
+  methods: ['GET', 'POST', 'DELETE', 'OPTIONS'],
+  allowedHeaders: ['Content-Type', 'Authorization', 'X-API-Key'],
 };
 
 app.use(cors(corsOptions));
 
 app.use(express.json());
+
+// Simple API key authentication middleware for cache purge
+function authenticatePurgeRequest(req: express.Request, res: express.Response, next: express.NextFunction) {
+  const apiKey = req.headers['x-api-key'] || req.body.apiKey;
+  const expectedKey = process.env.CACHE_PURGE_API_KEY;
+
+  if (!expectedKey) {
+    console.warn('[Image Service] CACHE_PURGE_API_KEY not set - purge endpoint disabled');
+    return res.status(503).json({ error: 'Cache purge not configured' });
+  }
+
+  if (!apiKey || apiKey !== expectedKey) {
+    return res.status(401).json({ error: 'Unauthorized' });
+  }
+
+  next();
+}
 
 const upload = multer({
   dest: UPLOAD_DIR,
@@ -202,7 +219,9 @@ app.use('/processed', async (req, res, next) => {
     if (resolvedPath.endsWith('.webp')) {
       res.setHeader('Content-Type', 'image/webp');
     }
-    res.setHeader('Cache-Control', 'public, max-age=31536000, immutable');
+    // Cache-Control for Cloudflare: no expiry (10 years) with immutable flag
+    // Content-based hashing in filename ensures cache busting when content changes
+    res.setHeader('Cache-Control', 'public, max-age=315360000, immutable');
     res.setHeader('ETag', `"${stats.mtime.getTime()}"`);
     
     // Serve the file
@@ -211,6 +230,152 @@ app.use('/processed', async (req, res, next) => {
     console.error('[Image Service] Error serving file:', error instanceof Error ? error.message : error);
     res.status(500).json({
       error: 'Internal server error',
+    });
+  }
+});
+
+// Cache purge endpoint
+app.post('/api/cache/purge', authenticatePurgeRequest, async (req, res) => {
+  try {
+    const { paths, purgeAll } = req.body;
+
+    if (!paths && !purgeAll) {
+      return res.status(400).json({ error: 'Either "paths" array or "purgeAll" flag required' });
+    }
+
+    const cdnUrl = process.env.NEXT_PUBLIC_CDN_URL || process.env.NEXT_PUBLIC_IMAGE_SERVICE_URL;
+    const cloudflareZoneId = process.env.CLOUDFLARE_ZONE_ID;
+    const cloudflareApiToken = process.env.CLOUDFLARE_API_TOKEN;
+
+    const results: Array<{ path: string; purged: boolean; method: string; error?: string }> = [];
+
+    // If Cloudflare API is configured, use it for purging
+    if (cloudflareZoneId && cloudflareApiToken && cdnUrl) {
+      try {
+        const purgeUrls: string[] = [];
+
+        if (purgeAll) {
+          // Purge all processed images (wildcard)
+          const cdnBase = new URL(cdnUrl).origin;
+          purgeUrls.push(`${cdnBase}/processed/*`);
+        } else if (Array.isArray(paths)) {
+          // Purge specific paths
+          for (const filePath of paths) {
+            const fullUrl = filePath.startsWith('http') 
+              ? filePath 
+              : `${cdnUrl}/processed/${filePath}`;
+            purgeUrls.push(fullUrl);
+          }
+        }
+
+        if (purgeUrls.length > 0) {
+          const purgeResponse = await fetch(
+            `https://api.cloudflare.com/client/v4/zones/${cloudflareZoneId}/purge_cache`,
+            {
+              method: 'POST',
+              headers: {
+                'Authorization': `Bearer ${cloudflareApiToken}`,
+                'Content-Type': 'application/json',
+              },
+              body: JSON.stringify({ files: purgeUrls }),
+            }
+          );
+
+          const purgeData = await purgeResponse.json() as { success: boolean; errors?: unknown[] };
+
+          if (purgeData.success) {
+            for (const url of purgeUrls) {
+              results.push({
+                path: url,
+                purged: true,
+                method: 'cloudflare-api',
+              });
+            }
+          } else {
+            throw new Error(`Cloudflare API error: ${JSON.stringify(purgeData.errors)}`);
+          }
+        }
+      } catch (error) {
+        console.error('[Image Service] Cloudflare purge error:', error);
+        return res.status(500).json({
+          error: 'Failed to purge cache via Cloudflare API',
+          details: error instanceof Error ? error.message : 'Unknown error',
+        });
+      }
+    } else {
+      // Fallback: Manual cache invalidation via file modification
+      // This works by touching files to change their mtime, which invalidates ETag-based caches
+      try {
+        if (purgeAll) {
+          // Touch all processed files
+          const files = await fs.readdir(PROCESSED_DIR);
+          const processedFiles = files.filter(f => f.endsWith('.webp'));
+          
+          for (const file of processedFiles) {
+            const filePath = path.join(PROCESSED_DIR, file);
+            const now = new Date();
+            await fs.utimes(filePath, now, now);
+            results.push({
+              path: file,
+              purged: true,
+              method: 'file-touch',
+            });
+          }
+        } else if (Array.isArray(paths)) {
+          // Touch specific files
+          for (const filePath of paths) {
+            const resolvedPath = path.join(PROCESSED_DIR, filePath);
+            const resolvedDir = path.resolve(PROCESSED_DIR);
+            const resolved = path.resolve(resolvedPath);
+            
+            if (!resolved.startsWith(resolvedDir)) {
+              results.push({
+                path: filePath,
+                purged: false,
+                method: 'file-touch',
+                error: 'Path outside processed directory',
+              });
+              continue;
+            }
+
+            try {
+              const now = new Date();
+              await fs.utimes(resolved, now, now);
+              results.push({
+                path: filePath,
+                purged: true,
+                method: 'file-touch',
+              });
+            } catch (error) {
+              results.push({
+                path: filePath,
+                purged: false,
+                method: 'file-touch',
+                error: error instanceof Error ? error.message : 'Unknown error',
+              });
+            }
+          }
+        }
+      } catch (error) {
+        console.error('[Image Service] File touch purge error:', error);
+        return res.status(500).json({
+          error: 'Failed to purge cache via file touch',
+          details: error instanceof Error ? error.message : 'Unknown error',
+        });
+      }
+    }
+
+    res.json({
+      success: true,
+      purged: results.length,
+      method: cloudflareZoneId && cloudflareApiToken ? 'cloudflare-api' : 'file-touch',
+      results,
+    });
+  } catch (error) {
+    console.error('[Image Service] Cache purge error:', error);
+    res.status(500).json({
+      error: 'Failed to purge cache',
+      details: error instanceof Error ? error.message : 'Unknown error',
     });
   }
 });
