@@ -10,6 +10,7 @@ on:
 permissions:
   contents: read
   packages: write
+  actions: read
 
 jobs:
   build-and-publish:
@@ -81,13 +82,18 @@ jobs:
 
   deploy:
     name: Deploy to Remote Server
-    runs-on: self-hosted
+    # Runner labels: self-hosted, Linux, ARM64
+    # Using Linux label to match powerhorsepi runner
+    runs-on: [self-hosted, Linux]
     needs: build-and-publish
-    if: true # Enabled for automated deployment
+    timeout-minutes: 30
     
     steps:
       - name: Verify self-hosted runner
         run: |
+          echo "Runner name: ${{ runner.name }}"
+          echo "Runner OS: ${{ runner.os }}"
+          echo "Runner arch: ${{ runner.arch }}"
           if echo "${{ runner.name }}" | grep -qiE "hosted|github actions|ubuntu-latest|windows-latest|macos-latest"; then
             echo "ERROR: This job must run on a self-hosted runner"
             exit 1
