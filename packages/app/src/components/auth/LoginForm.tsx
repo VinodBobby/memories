@@ -15,6 +15,8 @@ export default function LoginForm() {
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
   const [oauthLoading, setOauthLoading] = useState<Provider | null>(null);
+  const [resetLoading, setResetLoading] = useState(false);
+  const [resetSent, setResetSent] = useState(false);
   const router = useRouter();
   const auth = useAuth();
 
@@ -23,14 +25,19 @@ export default function LoginForm() {
     setError(null);
 
     try {
+      // Google-specific query parameters for refresh tokens
+      const queryParams = provider === 'google' 
+        ? {
+            access_type: 'offline',
+            prompt: 'consent',
+          }
+        : undefined;
+
       const { data, error: oauthError } = await auth.auth.signInWithOAuth({
         provider,
         options: {
           redirectTo: `${window.location.origin}/api/auth/callback`,
-          queryParams: {
-            access_type: 'offline',
-            prompt: 'consent',
-          },
+          ...(queryParams && { queryParams }),
         },
       });
 
@@ -41,10 +48,43 @@ export default function LoginForm() {
       // Redirect to OAuth provider
       if (data.url) {
         window.location.href = data.url;
+      } else {
+        throw new Error('No redirect URL received from OAuth provider');
       }
     } catch (err: unknown) {
-      setError(err instanceof Error ? err.message : `Failed to sign in with ${provider}`);
+      const errorMessage = err instanceof Error 
+        ? err.message 
+        : `Failed to sign in with ${provider}`;
+      setError(errorMessage);
       setOauthLoading(null);
+    }
+  };
+
+  const handleForgotPassword = async (e: React.MouseEvent) => {
+    e.preventDefault();
+    if (!email) {
+      setError('Please enter your email address first');
+      return;
+    }
+
+    setError(null);
+    setResetLoading(true);
+    setResetSent(false);
+
+    try {
+      const { error: resetError } = await auth.auth.resetPasswordForEmail(email, {
+        redirectTo: `${window.location.origin}/api/auth/callback?type=recovery`,
+      });
+
+      if (resetError) {
+        throw resetError;
+      }
+
+      setResetSent(true);
+    } catch (err: unknown) {
+      setError(err instanceof Error ? err.message : 'Failed to send password reset email');
+    } finally {
+      setResetLoading(false);
     }
   };
 
@@ -151,9 +191,20 @@ export default function LoginForm() {
 
       {/* Forgot password link */}
       <div className="flex justify-end">
-        <a href="#" className="text-sm pb-2 text-blue-600 hover:text-teal-600 font-medium transition-colors">
-          Forgot password?
-        </a>
+        {resetSent ? (
+          <div className="text-sm pb-2 text-green-600 font-medium">
+            Password reset email sent! Check your inbox.
+          </div>
+        ) : (
+          <button
+            type="button"
+            onClick={handleForgotPassword}
+            disabled={resetLoading || !email}
+            className="text-sm pb-2 text-blue-600 hover:text-teal-600 font-medium transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
+          >
+            {resetLoading ? 'Sending...' : 'Forgot password?'}
+          </button>
+        )}
       </div>
 
       {/* Sign in button */}
@@ -301,7 +352,7 @@ export default function LoginForm() {
             <span className="text-sm">Loading...</span>
           ) : (
             <>
-              <svg className="w-5 h-5 flex-shrink-0" fill="#000000" viewBox="0 0 24 24">
+              <svg className="w-5 h-5 flex-shrink-0" fill="currentColor" viewBox="0 0 24 24">
                 <path d="M17.05 20.28c-.98.95-2.05.88-3.08.4-1.09-.5-2.08-.48-3.24 0-1.44.62-2.2.44-3.06-.4C1.79 15.25 2.18 8.62 5.62 6.28c1.34-1.08 2.49-.9 3.57-.84 1.23.07 2.35.56 3.17.56.78 0 2.07-.66 3.51-.56 1.44.11 2.48.65 3.28 1.55-2.84 1.74-2.46 5.3.57 6.48-.13.27-.23.55-.33.83-1.18-.35-2.31-.98-3.2-1.85zM12.03 3.5c.73-.83 1.94-1.46 2.94-1.5.13 1.17-.34 2.35-1.04 3.19-.69.85-1.83 1.51-2.95 1.42-.15-1.15.41-2.35 1.05-3.11z" />
               </svg>
               <span className="text-sm font-medium">Apple</span>

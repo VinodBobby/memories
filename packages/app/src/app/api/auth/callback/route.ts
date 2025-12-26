@@ -20,12 +20,42 @@ const supabaseDbOptions = {
 export async function GET(request: NextRequest) {
   const requestUrl = new URL(request.url);
   const code = requestUrl.searchParams.get('code');
+  const type = requestUrl.searchParams.get('type');
+  const error = requestUrl.searchParams.get('error');
+  const errorDescription = requestUrl.searchParams.get('error_description');
 
-  if (code) {
+  // Handle OAuth errors from provider
+  if (error) {
+    console.error('OAuth error:', error, errorDescription);
+    const errorMessage = errorDescription || error || 'Authentication failed';
+    return NextResponse.redirect(
+      new URL(`/auth/login?error=${encodeURIComponent(errorMessage)}`, requestUrl.origin)
+    );
+  }
+
+  if (!code) {
+    return NextResponse.redirect(
+      new URL('/auth/login?error=missing_code', requestUrl.origin)
+    );
+  }
+
+  try {
     const auth = await createAuthServer();
-    const { data } = await auth.auth.exchangeCodeForSession(code);
+    const { data, error: exchangeError } = await auth.auth.exchangeCodeForSession(code);
     
-    // Create user record in users table if it doesn't exist
+    if (exchangeError) {
+      console.error('Error exchanging code for session:', exchangeError);
+      return NextResponse.redirect(
+        new URL(`/auth/login?error=${encodeURIComponent(exchangeError.message)}`, requestUrl.origin)
+      );
+    }
+
+    // Handle password recovery - redirect to reset password page
+    if (type === 'recovery' || type === 'password_recovery') {
+      return NextResponse.redirect(new URL('/auth/reset-password', requestUrl.origin));
+    }
+    
+    // Create user record in users table if it doesn't exist (for OAuth signups)
     if (data.user) {
       try {
         // Use service role key to bypass RLS
@@ -65,7 +95,12 @@ export async function GET(request: NextRequest) {
         }
       }
     }
-  }
 
-  return NextResponse.redirect(new URL('/galleries', requestUrl.origin));
+    return NextResponse.redirect(new URL('/galleries', requestUrl.origin));
+  } catch (error: any) {
+    console.error('Unexpected error in OAuth callback:', error);
+    return NextResponse.redirect(
+      new URL(`/auth/login?error=${encodeURIComponent(error.message || 'Authentication failed')}`, requestUrl.origin)
+    );
+  }
 }

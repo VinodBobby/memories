@@ -12,9 +12,16 @@ This application supports multiple OAuth providers for social authentication. Us
 ## Quick Start
 
 1. **Get your Supabase project reference**: Find it in your Supabase Dashboard URL or project settings
-2. **Get Client ID and Secret** from each provider (see detailed instructions below)
-3. **Enable and configure** in Supabase Dashboard → Authentication → Providers
-4. **Add redirect URL**: `https://<your-project-ref>.supabase.co/auth/v1/callback`
+2. **Configure redirect URL in Supabase**: Go to **Authentication** → **URL Configuration** → Add your app's callback URL:
+   - Production: `https://your-domain.com/api/auth/callback`
+   - Development: `http://localhost:3000/api/auth/callback`
+3. **Get Client ID and Secret** from each provider (see detailed instructions below)
+4. **Enable and configure** in Supabase Dashboard → **Authentication** → **Providers**
+5. **Add redirect URL in provider console**: `https://<your-project-ref>.supabase.co/auth/v1/callback`
+
+**Important**: You must configure the redirect URL in both:
+- Supabase Dashboard (Authentication → URL Configuration) - for your app's callback
+- OAuth Provider Console - for Supabase's callback
 
 ---
 

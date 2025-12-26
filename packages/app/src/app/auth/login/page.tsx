@@ -7,7 +7,7 @@ import { ImageIcon, Share2, Heart } from "lucide-react"
 export default async function LoginPage({
   searchParams,
 }: {
-  searchParams: Promise<{ registered?: string; confirm_email?: string }>
+  searchParams: Promise<{ registered?: string; confirm_email?: string; error?: string }>
 }) {
   const auth = await createAuthServer()
   const {
@@ -21,6 +21,7 @@ export default async function LoginPage({
   const params = await searchParams
   const registered = params?.registered === "true"
   const confirmEmail = params?.confirm_email === "true"
+  const oauthError = params?.error
 
   return (
     <div className="min-h-screen bg-background flex flex-col">
@@ -65,6 +66,12 @@ export default async function LoginPage({
                 </CardHeader>
 
                 <CardContent>
+                  {oauthError && (
+                    <div className="bg-red-50 border border-red-200 text-red-700 px-4 py-3 rounded-lg mb-5 text-sm">
+                      <p className="font-semibold">Authentication Error</p>
+                      <p className="mt-1">{decodeURIComponent(oauthError)}</p>
+                    </div>
+                  )}
                   {registered && !confirmEmail && (
                     <div className="bg-green-50 border border-green-200 text-green-700 px-4 py-3 rounded-lg mb-5 text-sm">
                       Account created successfully! Please sign in.
