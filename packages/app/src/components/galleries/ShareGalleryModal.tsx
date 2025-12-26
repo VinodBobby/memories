@@ -39,7 +39,6 @@ export default function ShareGalleryModal({ isOpen, onClose, galleryName, galler
         });
       } catch (err) {
         // User cancelled or error occurred
-        console.log('Share cancelled');
       }
     }
   };

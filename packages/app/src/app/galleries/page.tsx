@@ -57,49 +57,39 @@ export default function GalleriesPage() {
       const galleriesResponse = await fetch("/api/galleries")
       if (galleriesResponse.ok) {
         const galleriesData = await galleriesResponse.json()
+        const imageServiceUrl = process.env.NEXT_PUBLIC_IMAGE_SERVICE_URL || "http://localhost:8081"
+        const cdnUrl = process.env.NEXT_PUBLIC_CDN_URL
 
-        const galleriesWithDetails = await Promise.all(
-          galleriesData.galleries.map(async (gallery: Gallery) => {
-            try {
-              const photosResponse = await fetch(`/api/galleries/${gallery.id}/photos`)
-              const photosData = photosResponse.ok ? await photosResponse.json() : { photos: [] }
-              const photos = photosData.photos || []
+        // Process galleries - cover photo and count are already included from API
+        const galleriesWithDetails = galleriesData.galleries.map((gallery: any) => {
+          const coverPhoto = gallery.coverPhoto
+          let coverImage: string | undefined
 
-              const coverPhoto = photos[0]
-              const imageServiceUrl = process.env.NEXT_PUBLIC_IMAGE_SERVICE_URL || "http://localhost:8081"
-              const cdnUrl = process.env.NEXT_PUBLIC_CDN_URL
-
-              let coverImage: string | undefined
-              if (coverPhoto) {
-                if (cdnUrl && coverPhoto.webp_path) {
-                  coverImage = `${cdnUrl}/processed/${coverPhoto.webp_path}`
-                } else if (coverPhoto.webp_path) {
-                  coverImage = `${imageServiceUrl}/processed/${coverPhoto.webp_path}`
-                } else if (coverPhoto.storage_path) {
-                  coverImage = `${imageServiceUrl}/${coverPhoto.storage_path}`
-                }
-              }
-
-              return {
-                ...gallery,
-                coverImage,
-                photoCount: photos.length,
-              }
-            } catch (error) {
-              console.error(`Error fetching photos for gallery ${gallery.id}:`, error)
-              return {
-                ...gallery,
-                coverImage: undefined,
-                photoCount: 0,
-              }
+          if (coverPhoto) {
+            if (cdnUrl && coverPhoto.thumbnail_path) {
+              coverImage = `${cdnUrl}/processed/${coverPhoto.thumbnail_path}`
+            } else if (cdnUrl && coverPhoto.webp_path) {
+              coverImage = `${cdnUrl}/processed/${coverPhoto.webp_path}`
+            } else if (coverPhoto.thumbnail_path) {
+              coverImage = `${imageServiceUrl}/processed/${coverPhoto.thumbnail_path}`
+            } else if (coverPhoto.webp_path) {
+              coverImage = `${imageServiceUrl}/processed/${coverPhoto.webp_path}`
+            } else if (coverPhoto.storage_path) {
+              coverImage = `${imageServiceUrl}/${coverPhoto.storage_path}`
             }
-          }),
-        )
+          }
+
+          return {
+            ...gallery,
+            coverImage,
+            photoCount: gallery.photoCount || 0,
+          }
+        })
 
         setGalleries(galleriesWithDetails)
       }
     } catch (error) {
-      console.error("Error fetching galleries:", error)
+      // Silently handle errors
     } finally {
       setLoading(false)
     }

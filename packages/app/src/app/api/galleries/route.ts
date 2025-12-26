@@ -26,11 +26,6 @@ export async function GET(request: NextRequest) {
     const userRole = (userRoleData?.role as 'user' | 'admin') || 'user';
     const isAdmin = userRole === 'admin';
 
-    // Debug logging
-    if (process.env.NODE_ENV === 'development') {
-      console.log('[Galleries API] User:', user.id, 'Role:', userRole, 'IsAdmin:', isAdmin);
-    }
-
     // Build query - admins see all galleries, users see only their own
     let query = auth
       .from('galleries')
@@ -40,32 +35,79 @@ export async function GET(request: NextRequest) {
     // Only filter by user_id if not admin
     if (!isAdmin) {
       query = query.eq('user_id', user.id);
-    } else {
-      // For admins, don't filter by user_id - RLS policy should allow viewing all
-      if (process.env.NODE_ENV === 'development') {
-        console.log('[Galleries API] Admin user - fetching all galleries (no user_id filter)');
-      }
     }
 
     const { data: galleries, error } = await query.order('created_at', { ascending: false });
 
     if (error) {
       console.error('[Galleries API] Query error:', error);
-      // If RLS error, it means the admin policy might not be applied
-      if (error.message?.includes('row-level security')) {
-        console.error('[Galleries API] RLS policy error - admin policy may not be applied. Run migration 004_add_admin_rls_policies.sql');
-      }
-    }
-
-    if (process.env.NODE_ENV === 'development') {
-      console.log('[Galleries API] Fetched galleries:', galleries?.length || 0, 'galleries');
     }
 
     if (error) {
       return NextResponse.json({ error: error.message }, { status: 500 });
     }
 
-    return NextResponse.json({ galleries: galleries || [] });
+    // Optimize: Fetch all photos for all galleries in a single query
+    const galleryIds = (galleries || []).map((g: any) => g.id);
+    
+    if (galleryIds.length === 0) {
+      const response = NextResponse.json({ galleries: [] });
+      response.headers.set('Cache-Control', 'private, max-age=30, stale-while-revalidate=60');
+      return response;
+    }
+
+    // Fetch all photos for all galleries in a single query
+    const { data: allPhotos, error: photosError } = await auth
+      .from('photos')
+      .select('id, gallery_id, webp_path, thumbnail_path, storage_path, created_at')
+      .in('gallery_id', galleryIds)
+      .eq('is_deleted', false)
+      .order('created_at', { ascending: true });
+
+    if (photosError) {
+      console.error('[Galleries API] Error fetching photos:', photosError);
+    }
+
+    // Group photos by gallery_id and calculate counts/cover photos
+    const photosByGallery = new Map<string, any[]>();
+    const countMap = new Map<string, number>();
+    const coverMap = new Map<string, any>();
+
+    (allPhotos || []).forEach((photo: any) => {
+      const galleryId = photo.gallery_id;
+      
+      // Initialize array if not exists
+      if (!photosByGallery.has(galleryId)) {
+        photosByGallery.set(galleryId, []);
+      }
+      
+      photosByGallery.get(galleryId)!.push(photo);
+    });
+
+    // Calculate counts and get cover photos (first photo by created_at)
+    photosByGallery.forEach((photos, galleryId) => {
+      countMap.set(galleryId, photos.length);
+      // Cover photo is the first one (already sorted by created_at ascending)
+      coverMap.set(galleryId, {
+        id: photos[0].id,
+        webp_path: photos[0].webp_path,
+        thumbnail_path: photos[0].thumbnail_path,
+        storage_path: photos[0].storage_path,
+      });
+    });
+
+    // Combine galleries with photo counts and cover photos
+    const galleriesWithDetails = (galleries || []).map((gallery: any) => ({
+      ...gallery,
+      photoCount: countMap.get(gallery.id) || 0,
+      coverPhoto: coverMap.get(gallery.id) || null,
+    }));
+
+    // Add caching headers for better performance
+    const response = NextResponse.json({ galleries: galleriesWithDetails || [] });
+    response.headers.set('Cache-Control', 'private, max-age=30, stale-while-revalidate=60');
+    
+    return response;
   } catch (error) {
     return NextResponse.json(
       { error: error instanceof Error ? error.message : 'Failed to fetch galleries' },

@@ -23,9 +23,6 @@ async function ensureDirectories() {
   try {
     await fs.mkdir(UPLOAD_DIR, { recursive: true });
     await fs.mkdir(PROCESSED_DIR, { recursive: true });
-    console.log(`[Image Service] Directories initialized:`);
-    console.log(`  Upload: ${UPLOAD_DIR}`);
-    console.log(`  Processed: ${PROCESSED_DIR}`);
   } catch (error) {
     console.error('[Image Service] Failed to create directories:', error);
     throw error;
@@ -66,17 +63,65 @@ function authenticatePurgeRequest(req: express.Request, res: express.Response, n
   next();
 }
 
+// Supported image formats
+const SUPPORTED_IMAGE_MIMETYPES = [
+  // Standard formats
+  'image/jpeg',
+  'image/jpg',
+  'image/png',
+  'image/gif',
+  'image/webp',
+  // Additional formats
+  'image/bmp',
+  'image/tiff',
+  'image/tif',
+  'image/avif',
+  'image/heif',
+  'image/heic',
+  'image/svg+xml',
+  // RAW formats (various MIME types)
+  'image/x-canon-cr2',
+  'image/x-canon-cr3',
+  'image/x-nikon-nef',
+  'image/x-sony-arw',
+  'image/x-fuji-raf',
+  'image/x-olympus-orf',
+  'image/x-panasonic-rw2',
+  'image/x-pentax-pef',
+  'image/x-adobe-dng',
+  'image/x-raw',
+  'application/octet-stream', // Some RAW files may have this MIME type
+];
+
 const upload = multer({
   dest: UPLOAD_DIR,
   limits: {
-    fileSize: 50 * 1024 * 1024,
+    fileSize: 100 * 1024 * 1024, // 100MB limit (increased for RAW files)
   },
   fileFilter: (req, file, cb) => {
+    // Check MIME type
+    if (file.mimetype && SUPPORTED_IMAGE_MIMETYPES.includes(file.mimetype.toLowerCase())) {
+      cb(null, true);
+      return;
+    }
+    
+    // Fallback: Check file extension for RAW formats and other formats
+    const ext = file.originalname.toLowerCase().split('.').pop();
+    const rawExtensions = ['cr2', 'cr3', 'nef', 'arw', 'raf', 'orf', 'rw2', 'pef', 'dng', 'raw'];
+    const supportedExtensions = ['jpg', 'jpeg', 'png', 'gif', 'webp', 'bmp', 'tiff', 'tif', 'avif', 'heif', 'heic', 'svg', ...rawExtensions];
+    
+    if (ext && supportedExtensions.includes(ext)) {
+      cb(null, true);
+      return;
+    }
+    
+    // Default: accept if it starts with image/
     if (file.mimetype.startsWith('image/')) {
       cb(null, true);
-    } else {
-      cb(new Error('Only image files are allowed'));
+      return;
     }
+    
+    cb(new Error(`Unsupported file type: ${file.mimetype}. Supported formats: JPG, PNG, GIF, WebP, BMP, TIFF, AVIF, HEIF, HEIC, SVG, RAW (CR2, CR3, NEF, ARW, RAF, ORF, RW2, PEF, DNG)`));
   },
 });
 
@@ -390,9 +435,7 @@ app.use((err: Error, _req: express.Request, res: express.Response, _next: expres
 ensureDirectories()
   .then(() => {
     app.listen(PORT, () => {
-      console.log(`Image service running on port ${PORT}`);
-      console.log(`Upload directory: ${UPLOAD_DIR}`);
-      console.log(`Processed directory: ${PROCESSED_DIR}`);
+      // Service started successfully
     });
   })
   .catch((error) => {

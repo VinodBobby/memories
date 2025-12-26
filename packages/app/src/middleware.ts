@@ -60,18 +60,10 @@ export async function middleware(request: NextRequest) {
     });
 
     // Only call getUser() - getSession() is redundant
-    const { data: { user } } = await authClient.auth.getUser();
-    
-    // Log only in development and only if user exists
-    if (process.env.NODE_ENV === 'development' && user) {
-      console.log('[Middleware] User found:', user.id);
-    }
+    await authClient.auth.getUser();
   } catch (error) {
     // If auth fails, just pass through
     // This is an optimistic check - actual auth is validated in route handlers
-    if (process.env.NODE_ENV === 'development') {
-      console.error('[Middleware] Auth error:', error);
-    }
   }
 
   return response;

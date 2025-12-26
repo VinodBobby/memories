@@ -106,7 +106,6 @@ export default function FullscreenLightbox({
         setIsFullscreenMode(true);
       } catch (error) {
         // Fullscreen not supported or user denied - continue with modal mode
-        console.log('Fullscreen not available, using modal mode');
         setIsFullscreenMode(false);
       }
     };

@@ -35,11 +35,19 @@ export async function processImage(
     `${fileId}-${baseName}-thumb.webp`
   );
 
-  const image = sharp(inputPath);
-  const metadata = await image.metadata();
+  // Detect if input is SVG
+  const isSvg = ext.toLowerCase() === '.svg' || 
+                originalFilename.toLowerCase().endsWith('.svg');
+  
+  // Create base image instance
+  const baseImage = sharp(inputPath);
+  
+  // Get metadata - for SVG, Sharp will rasterize to get dimensions
+  const metadata = await baseImage.metadata();
 
+  // Handle cases where dimensions might not be available (corrupted files)
   if (!metadata.width || !metadata.height) {
-    throw new Error('Invalid image dimensions');
+    throw new Error('Unable to determine image dimensions. The file may be corrupted or in an unsupported format.');
   }
 
   // Check original file size to determine if it's already a small/low-quality image
@@ -59,11 +67,13 @@ export async function processImage(
   // Create optimized WebP with max dimensions to reduce file size
   // If image is larger than MAX_WEBP_WIDTH/HEIGHT, resize it while maintaining aspect ratio
   // If image is already small, don't resize it to preserve quality
+  // For SVG, always rasterize to max dimensions
   const shouldResize = 
-    !isSmallImage && 
-    (metadata.width! > MAX_WEBP_WIDTH || metadata.height! > MAX_WEBP_HEIGHT);
+    isSvg || // Always resize SVG to rasterize
+    (!isSmallImage && 
+     (metadata.width! > MAX_WEBP_WIDTH || metadata.height! > MAX_WEBP_HEIGHT));
   
-  let webpImage = image.clone();
+  let webpImage = baseImage.clone();
   if (shouldResize) {
     webpImage = webpImage.resize(MAX_WEBP_WIDTH, MAX_WEBP_HEIGHT, {
       fit: 'inside', // Maintain aspect ratio, fit within bounds
@@ -83,7 +93,8 @@ export async function processImage(
     .toFile(webpPath);
 
   // Create thumbnail
-  await image
+  await baseImage
+    .clone()
     .resize(THUMBNAIL_WIDTH, THUMBNAIL_HEIGHT, {
       fit: 'cover',
       position: 'center',

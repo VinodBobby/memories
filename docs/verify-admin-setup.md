@@ -69,6 +69,15 @@ Or run it via Supabase CLI:
 supabase db push
 ```
 
+**If admins still can't see all galleries after running the migration**, run the fix script:
+
+```sql
+-- Copy and paste the entire contents of:
+-- database/migrations/004_fix_admin_policies.sql
+```
+
+This fixes schema resolution issues in the `is_admin` function and policies.
+
 ## Step 5: Check Browser Console
 
 1. Open browser DevTools (F12)

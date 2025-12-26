@@ -28,15 +28,11 @@ const envFiles = [
   path.join(rootDir, '.env'),
 ];
 
-let loaded = false;
 for (const envFile of envFiles) {
   if (existsSync(envFile)) {
     const result = dotenv.config({ path: envFile, override: false });
     if (result.parsed && Object.keys(result.parsed).length > 0) {
-      if (!loaded) {
-        console.log(`[Image Service] Loaded environment from: ${envFile}`);
-        loaded = true;
-      }
+      break;
     }
   }
 }

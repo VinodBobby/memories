@@ -137,7 +137,9 @@ export default function PhotoUploadArea({ galleryId, onPhotosAdded, onCancel }: 
                 Browse Files
               </Button>
             </label>
-            <p className="text-xs text-muted-foreground">Supported formats: JPG, PNG, WebP, GIF</p>
+            <p className="text-xs text-muted-foreground">
+              Supported formats: JPG, PNG, WebP, GIF, BMP, TIFF, AVIF, HEIF, HEIC, SVG, RAW (CR2, CR3, NEF, ARW, RAF, ORF, RW2, PEF, DNG)
+            </p>
           </div>
         </CardContent>
       </Card>
