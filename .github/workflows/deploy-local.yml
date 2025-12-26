@@ -83,21 +83,54 @@ jobs:
   deploy:
     name: Deploy to Remote Server
     # Runner labels: self-hosted, Linux, ARM64
-    # Using Linux label to match powerhorsepi runner
-    runs-on: [self-hosted, Linux]
+    # Match any self-hosted runner (will work with powerhorsepi)
+    runs-on: self-hosted
     needs: build-and-publish
     timeout-minutes: 30
     
     steps:
-      - name: Verify self-hosted runner
+      - name: Checkout code
+        uses: actions/checkout@v4
+        continue-on-error: true
+          
+      - name: Capture environment and diagnostics
         run: |
+          echo "::group::Runner Environment"
           echo "Runner name: ${{ runner.name }}"
           echo "Runner OS: ${{ runner.os }}"
           echo "Runner arch: ${{ runner.arch }}"
+          echo "Working directory: $(pwd)"
+          echo "User: $(whoami)"
+          echo "Home: $HOME"
+          echo "PATH: $PATH"
+          echo "::endgroup::"
+          
+          echo "::group::System Information"
+          uname -a
+          echo "Shell: $SHELL"
+          which bash || echo "bash not found"
+          which sh || echo "sh not found"
+          echo "::endgroup::"
+          
+          echo "::group::Directory Contents"
+          ls -la
+          echo "::endgroup::"
+          
+          echo "::group::Runner Work Directory"
+          if [ -d "$HOME/actions-runner/_work" ]; then
+            ls -la "$HOME/actions-runner/_work" || echo "Cannot list work directory"
+          else
+            echo "Work directory does not exist: $HOME/actions-runner/_work"
+          fi
+          echo "::endgroup::"
+          
+      - name: Verify self-hosted runner
+        run: |
           if echo "${{ runner.name }}" | grep -qiE "hosted|github actions|ubuntu-latest|windows-latest|macos-latest"; then
-            echo "ERROR: This job must run on a self-hosted runner"
+            echo "::error::This job must run on a self-hosted runner"
             exit 1
           fi
+          echo "✅ Running on self-hosted runner: ${{ runner.name }}"
 
       - name: Checkout code
         uses: actions/checkout@v4
