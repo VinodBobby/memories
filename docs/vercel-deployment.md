@@ -202,7 +202,7 @@ If Vercel doesn't auto-detect correctly, create `vercel.json` in the project roo
 
 ### 6.2 Node.js Version
 
-Ensure your project specifies Node.js 18+:
+Ensure your project specifies Node.js 20+ (Node.js 24 LTS recommended):
 
 - Check `package.json` for `engines.node`
 - Vercel will use the specified version
@@ -316,7 +316,7 @@ Monitor your database:
 ### Build Fails
 
 1. **Check build logs** in Vercel dashboard
-2. **Verify Node.js version** (should be 18+)
+2. **Verify Node.js version** (should be 20+, 24 LTS recommended)
 3. **Check pnpm version** (should be 8+)
 4. **Verify all dependencies** are in `package.json`
 

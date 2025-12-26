@@ -11,7 +11,7 @@ This guide covers installing all prerequisites for the Memories project.
 node --version
 ```
 
-You need Node.js 18 or higher. If not installed:
+You need Node.js 20 or higher (Node.js 24 LTS recommended). If not installed:
 
 - **macOS**: Download from [nodejs.org](https://nodejs.org/) or use Homebrew:
   ```bash
@@ -20,7 +20,7 @@ You need Node.js 18 or higher. If not installed:
 
 - **Linux (Ubuntu/Debian)**:
   ```bash
-  curl -fsSL https://deb.nodesource.com/setup_18.x | sudo -E bash -
+  curl -fsSL https://deb.nodesource.com/setup_24.x | sudo -E bash -
   sudo apt-get install -y nodejs
   ```
 
@@ -28,7 +28,7 @@ You need Node.js 18 or higher. If not installed:
 
 **Verify installation:**
 ```bash
-node --version  # Should show v18.x.x or higher
+node --version  # Should show v20.x.x or higher (v24.x.x recommended)
 npm --version   # Should show version number
 ```
 

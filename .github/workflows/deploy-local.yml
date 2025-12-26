@@ -28,7 +28,7 @@ jobs:
       - name: Set up Node.js
         uses: actions/setup-node@v4
         with:
-          node-version: '20'
+          node-version: '24'
           cache: 'pnpm'
 
       - name: Install dependencies
@@ -117,6 +117,12 @@ jobs:
           DATABASE_URL: ${{ secrets.DATABASE_URL }}
           DATABASE_SERVICE_ROLE_KEY: ${{ secrets.DATABASE_SERVICE_ROLE_KEY }}
           DOCKER_IMAGE: ${{ needs.build-and-publish.outputs.image }}
+          UPLOAD_VOLUME: ${{ secrets.UPLOAD_VOLUME }}
+          PROCESSED_VOLUME: ${{ secrets.PROCESSED_VOLUME }}
+          UPLOAD_DIR: ${{ secrets.UPLOAD_DIR || '/app/uploads' }}
+          PROCESSED_DIR: ${{ secrets.PROCESSED_DIR || '/app/processed' }}
+          NODE_ENV: production
+          PORT: 8081
         run: |
           if [ -z "$DATABASE_URL" ] || [ -z "$DATABASE_SERVICE_ROLE_KEY" ]; then
             echo "Error: DATABASE_URL and DATABASE_SERVICE_ROLE_KEY must be set"

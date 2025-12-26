@@ -36,7 +36,7 @@ Users → Next.js (Vercel) → PostgreSQL
 
 ### Prerequisites
 
-- Node.js 18+ ([Download](https://nodejs.org/))
+- Node.js 20+ (Node.js 24 LTS recommended) ([Download](https://nodejs.org/))
 - pnpm 8+ (Installation instructions below)
 - PostgreSQL database (or compatible service like Supabase)
 - **Optional**: Docker & Docker Compose (only if you prefer running image service in Docker)
