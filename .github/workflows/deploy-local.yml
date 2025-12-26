@@ -170,32 +170,97 @@ jobs:
             echo "  mount | grep usbdrive"
             exit 1
           fi
+
+          # Test if the mount point is accessible
+          if ! test -r /media/usbdrive 2>/dev/null; then
+            echo "::error::USB drive at /media/usbdrive is not readable"
+            exit 1
+          fi
+
           echo "✅ USB drive found at /media/usbdrive"
           df -h /media/usbdrive || true
 
+          # Test basic read/write operations
+          if ! ls /media/usbdrive >/dev/null 2>&1; then
+            echo "::error::Cannot list USB drive contents - filesystem may have issues"
+            exit 1
+          fi
+
+          echo "✅ USB drive is accessible"
+
       - name: Create storage directories on USB drive
         run: |
-          # Create directories if they don't exist
-          sudo mkdir -p /media/usbdrive/memories/uploads
-          sudo mkdir -p /media/usbdrive/memories/processed
+          set +e  # Don't exit on error, we'll handle errors manually
 
-          # Set permissions (allow Docker to access)
-          # USB drives mounted with fuseblk may need root or specific permissions
-          sudo chmod -R 777 /media/usbdrive/memories
+          # Test if we can access the USB drive
+          if ! test -r /media/usbdrive 2>/dev/null; then
+            echo "::error::Cannot read USB drive at /media/usbdrive"
+            echo "The drive may not be properly mounted or accessible"
+            exit 1
+          fi
 
-          # Try to set ownership to current user if possible
-          # If USB is mounted with root ownership, this may fail but that's OK
-          if [ -n "$USER" ] && id "$USER" >/dev/null 2>&1; then
-            sudo chown -R $USER:$USER /media/usbdrive/memories 2>/dev/null || {
-              echo "⚠️  Could not change ownership (USB may be root-owned, which is OK for Docker)"
-            }
+          # Create base memories directory first
+          if ! sudo mkdir -p /media/usbdrive/memories 2>/dev/null; then
+            echo "::error::Failed to create /media/usbdrive/memories directory"
+            exit 1
+          fi
+
+          # Test if the memories directory is accessible before proceeding
+          if ! test -r /media/usbdrive/memories 2>/dev/null; then
+            echo "::error::Cannot read /media/usbdrive/memories directory"
+            exit 1
+          fi
+
+          # Create subdirectories
+          sudo mkdir -p /media/usbdrive/memories/uploads || {
+            echo "::warning::Failed to create uploads directory, continuing..."
+          }
+          sudo mkdir -p /media/usbdrive/memories/processed || {
+            echo "::warning::Failed to create processed directory, continuing..."
+          }
+
+          # Only set permissions on directories we just created (not recursively on existing files)
+          # This avoids I/O errors on existing files that might have issues
+          if [ -d "/media/usbdrive/memories" ] && test -r /media/usbdrive/memories 2>/dev/null; then
+            # Set permissions only on the directories we need (not recursive on all files)
+            sudo chmod 755 /media/usbdrive/memories 2>/dev/null || true
+            if [ -d "/media/usbdrive/memories/uploads" ]; then
+              sudo chmod 755 /media/usbdrive/memories/uploads 2>/dev/null || true
+            fi
+            if [ -d "/media/usbdrive/memories/processed" ]; then
+              sudo chmod 755 /media/usbdrive/memories/processed 2>/dev/null || true
+            fi
+            
+            # Try to set ownership only on the directories (not recursive)
+            if [ -n "$USER" ] && id "$USER" >/dev/null 2>&1; then
+              sudo chown "$USER:$USER" /media/usbdrive/memories 2>/dev/null || true
+              if [ -d "/media/usbdrive/memories/uploads" ]; then
+                sudo chown "$USER:$USER" /media/usbdrive/memories/uploads 2>/dev/null || true
+              fi
+              if [ -d "/media/usbdrive/memories/processed" ]; then
+                sudo chown "$USER:$USER" /media/usbdrive/memories/processed 2>/dev/null || true
+              fi
+            fi
+          else
+            echo "::warning::Cannot set permissions - directory not accessible"
           fi
 
           echo "✅ Storage directories created:"
-          ls -la /media/usbdrive/memories/ || true
+          ls -la /media/usbdrive/memories/ 2>/dev/null || echo "⚠️  Cannot list directory contents"
 
-          # Verify write access
-          touch /media/usbdrive/memories/.test-write 2>/dev/null && rm /media/usbdrive/memories/.test-write && echo "✅ Write access verified" || echo "⚠️  Write access test failed (may need sudo for Docker)"
+          # Verify write access (skip if directory doesn't exist)
+          if [ -d "/media/usbdrive/memories" ] && test -w /media/usbdrive/memories 2>/dev/null; then
+            if touch /media/usbdrive/memories/.test-write 2>/dev/null; then
+              rm -f /media/usbdrive/memories/.test-write 2>/dev/null
+              echo "✅ Write access verified"
+            else
+              echo "⚠️  Write access test failed (may need sudo for Docker)"
+            fi
+          else
+            echo "⚠️  Cannot verify write access - directory may not be writable"
+          fi
+
+          set -e  # Re-enable exit on error
 
       - name: Stop existing containers
         run: docker compose -f docker-compose.yml -f docker-compose.prod.yml down || true
