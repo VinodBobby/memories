@@ -307,17 +307,42 @@ jobs:
           NODE_ENV: production
           PORT: 8081
         run: |
-          if [ -z "$DATABASE_URL" ] || [ -z "$DATABASE_SERVICE_ROLE_KEY" ]; then
-            echo "::error::Missing required GitHub Secrets"
-            echo "Please configure the following secrets in your repository:"
+          # Validate required secrets are set and not empty
+          MISSING_SECRETS=false
+          if [ -z "${DATABASE_URL:-}" ] || [ "$DATABASE_URL" = "" ]; then
+            echo "::error::DATABASE_URL is not set or is empty"
+            MISSING_SECRETS=true
+          fi
+          if [ -z "${DATABASE_SERVICE_ROLE_KEY:-}" ] || [ "$DATABASE_SERVICE_ROLE_KEY" = "" ]; then
+            echo "::error::DATABASE_SERVICE_ROLE_KEY is not set or is empty"
+            MISSING_SECRETS=true
+          fi
+          if [ -z "${DOCKER_IMAGE:-}" ] || [ "$DOCKER_IMAGE" = "" ]; then
+            echo "::error::DOCKER_IMAGE is not set or is empty"
+            MISSING_SECRETS=true
+          fi
+
+          if [ "$MISSING_SECRETS" = "true" ]; then
+            echo "::error::Missing required GitHub Secrets or Variables"
+            echo "Please configure the following in your repository:"
             echo "  - Settings → Secrets and variables → Actions → New repository secret"
             echo ""
-            [ -z "$DATABASE_URL" ] && echo "  ❌ DATABASE_URL (e.g., https://your-project.supabase.co)"
-            [ -z "$DATABASE_SERVICE_ROLE_KEY" ] && echo "  ❌ DATABASE_SERVICE_ROLE_KEY (your Supabase service role key)"
+            echo "Required secrets:"
+            echo "  - DATABASE_URL (e.g., https://your-project.supabase.co)"
+            echo "  - DATABASE_SERVICE_ROLE_KEY (your Supabase service role key)"
+            echo ""
+            echo "Note: DOCKER_IMAGE should be set automatically from the build job"
             echo ""
             echo "See docs/github-self-hosted-deployment.md for detailed instructions"
             exit 1
           fi
+
+          # Explicitly export all required variables for docker-compose
+          export DATABASE_URL
+          export DATABASE_SERVICE_ROLE_KEY
+          export DOCKER_IMAGE
+          export NODE_ENV=production
+          export PORT=8081
 
           # Set storage paths with fallback chain: secret > variable > default
           # Priority order: secrets.* > vars.* > default
@@ -326,13 +351,36 @@ jobs:
           export UPLOAD_DIR="${UPLOAD_DIR_SECRET:-${UPLOAD_DIR_VAR:-/app/uploads}}"
           export PROCESSED_DIR="${PROCESSED_DIR_SECRET:-${PROCESSED_DIR_VAR:-/app/processed}}"
           export ALLOWED_ORIGINS="${ALLOWED_ORIGINS_SECRET:-${ALLOWED_ORIGINS_VAR:-https://memories.vinod.one,http://localhost:8080}}"
+
+          # Verify variables are set (without exposing secrets)
+          echo "::group::Environment Variables Verification"
+          echo "DATABASE_URL: ${DATABASE_URL:0:30}... (${#DATABASE_URL} chars)"
+          echo "DATABASE_SERVICE_ROLE_KEY: ${DATABASE_SERVICE_ROLE_KEY:0:30}... (${#DATABASE_SERVICE_ROLE_KEY} chars)"
+          echo "DOCKER_IMAGE: $DOCKER_IMAGE"
+          echo "NODE_ENV: $NODE_ENV"
+          echo "PORT: $PORT"
           echo "CORS allowed origins: $ALLOWED_ORIGINS"
+          echo "::endgroup::"
 
           echo "Using storage volumes:"
           echo "  UPLOAD_VOLUME: $UPLOAD_VOLUME"
           echo "  PROCESSED_VOLUME: $PROCESSED_VOLUME"
           echo "  UPLOAD_DIR: $UPLOAD_DIR"
           echo "  PROCESSED_DIR: $PROCESSED_DIR"
+
+          # Final verification before docker-compose
+          echo "Final environment check before docker-compose..."
+          if [ -z "${DATABASE_URL:-}" ] || [ -z "${DATABASE_SERVICE_ROLE_KEY:-}" ] || [ -z "${DOCKER_IMAGE:-}" ]; then
+            echo "::error::Environment variables lost before docker-compose execution"
+            echo "DATABASE_URL: ${DATABASE_URL:+SET}${DATABASE_URL:-NOT SET}"
+            echo "DATABASE_SERVICE_ROLE_KEY: ${DATABASE_SERVICE_ROLE_KEY:+SET}${DATABASE_SERVICE_ROLE_KEY:-NOT SET}"
+            echo "DOCKER_IMAGE: ${DOCKER_IMAGE:+SET}${DOCKER_IMAGE:-NOT SET}"
+            exit 1
+          fi
+
+          # Verify docker-compose can see the variables
+          echo "Verifying docker-compose will receive variables..."
+          docker compose -f docker-compose.yml -f docker-compose.prod.yml config 2>&1 | head -20 || true
 
           echo "Starting containers..."
           if ! timeout 600 docker compose -f docker-compose.yml -f docker-compose.prod.yml up -d; then
