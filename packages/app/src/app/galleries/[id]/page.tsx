@@ -1,18 +1,23 @@
 import { redirect } from 'next/navigation';
 import { Metadata } from 'next';
 import { createAuthServer } from '@/lib/auth/server';
+import { isAdmin } from '@/lib/auth/roles';
 import GalleryView from '@/components/galleries/GalleryView';
 
-async function getGalleryMetadata(id: string, userId: string) {
+async function getGalleryMetadata(id: string, userId: string, userIsAdmin: boolean) {
   const auth = await createAuthServer();
   
-  const { data: gallery } = await auth
+  let query = auth
     .from('galleries')
     .select('*')
     .eq('id', id)
-    .eq('user_id', userId)
-    .eq('is_deleted', false)
-    .single();
+    .eq('is_deleted', false);
+  
+  if (!userIsAdmin) {
+    query = query.eq('user_id', userId);
+  }
+  
+  const { data: gallery } = await query.single();
 
   if (!gallery) return null;
 
@@ -73,7 +78,8 @@ export async function generateMetadata({
     };
   }
 
-  const galleryData = await getGalleryMetadata(id, user.id);
+  const userIsAdmin = await isAdmin(user.id);
+  const galleryData = await getGalleryMetadata(id, user.id, userIsAdmin);
   
   if (!galleryData) {
     return {
@@ -131,13 +137,19 @@ export default async function GalleryPage({
     redirect('/auth/login');
   }
 
-  const { data: gallery, error: galleryError } = await auth
+  const userIsAdmin = await isAdmin(user.id);
+  
+  let query = auth
     .from('galleries')
     .select('*')
     .eq('id', id)
-    .eq('user_id', user.id)
-    .eq('is_deleted', false)
-    .single();
+    .eq('is_deleted', false);
+  
+  if (!userIsAdmin) {
+    query = query.eq('user_id', user.id);
+  }
+  
+  const { data: gallery, error: galleryError } = await query.single();
 
   if (galleryError || !gallery) {
     redirect('/galleries');

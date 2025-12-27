@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { createAuthServer } from '@/lib/auth/server';
+import { isAdmin } from '@/lib/auth/roles';
 
 export async function PUT(
   request: NextRequest,
@@ -16,13 +17,20 @@ export async function PUT(
       return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
     }
 
-    // Verify gallery belongs to user
-    const { data: gallery, error: galleryError } = await auth
+    const userIsAdmin = await isAdmin(user.id);
+    
+    // Verify gallery exists and belongs to user (or user is admin)
+    let query = auth
       .from('galleries')
       .select('id, user_id')
       .eq('id', id)
-      .eq('user_id', user.id)
-      .single();
+      .eq('is_deleted', false);
+    
+    if (!userIsAdmin) {
+      query = query.eq('user_id', user.id);
+    }
+    
+    const { data: gallery, error: galleryError } = await query.single();
 
     if (galleryError || !gallery) {
       return NextResponse.json({ error: 'Gallery not found' }, { status: 404 });
