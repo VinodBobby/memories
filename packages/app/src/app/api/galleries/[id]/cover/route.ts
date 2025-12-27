@@ -52,7 +52,7 @@ export async function PUT(
       .single();
 
     if (photoError || !photo) {
-      return NextResponse.json({ error: 'Photo not found' }, { status: 404 });
+      return NextResponse.json({ error: 'Media not found' }, { status: 404 });
     }
 
     // Update gallery with cover_photo_id
@@ -71,7 +71,7 @@ export async function PUT(
     return NextResponse.json({ success: true, cover_photo_id });
   } catch (error) {
     return NextResponse.json(
-      { error: error instanceof Error ? error.message : 'Failed to update cover photo' },
+      { error: error instanceof Error ? error.message : 'Failed to update cover media' },
       { status: 500 }
     );
   }

@@ -51,7 +51,7 @@ export async function GET(
     return NextResponse.json({ photos: photos || [] });
   } catch (error) {
     return NextResponse.json(
-      { error: error instanceof Error ? error.message : 'Failed to fetch photos' },
+      { error: error instanceof Error ? error.message : 'Failed to fetch media' },
       { status: 500 }
     );
   }

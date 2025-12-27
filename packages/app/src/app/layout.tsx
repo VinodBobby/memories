@@ -14,8 +14,8 @@ const inter = Inter({
 });
 
 export const metadata: Metadata = {
-  title: 'Memories - Photo Gallery',
-  description: 'Your personal photo gallery platform',
+  title: 'Memories - Media Gallery',
+  description: 'Your personal media gallery platform',
 };
 
 export default function RootLayout({

@@ -124,7 +124,12 @@ export default function GalleriesPage() {
             <p className="text-muted-foreground">Loading galleries...</p>
           </div>
         ) : galleries.length > 0 ? (
-          <GalleryGrid galleries={galleries} userRole={userRole} currentUserId={currentUserId} />
+          <GalleryGrid 
+            galleries={galleries} 
+            userRole={userRole} 
+            currentUserId={currentUserId}
+            onGalleryDeleted={fetchGalleries}
+          />
         ) : (
           <Card className="border border-border bg-card">
             <CardContent className="pt-16 pb-16 text-center">

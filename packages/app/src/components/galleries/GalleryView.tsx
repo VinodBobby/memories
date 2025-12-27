@@ -10,6 +10,7 @@ import PhotoUploadArea from "@/components/photos/PhotoUploadArea"
 import CoverPhotoSelector from "@/components/galleries/CoverPhotoSelector"
 import ShareGalleryModal from "@/components/galleries/ShareGalleryModal"
 import DeleteConfirmationModal from "@/components/common/DeleteConfirmationModal"
+import ErrorDialog from "@/components/common/ErrorDialog"
 import { Button } from "@/components/ui/button"
 import { getLocalStorageWithExpiry } from "@/lib/utils"
 
@@ -20,7 +21,7 @@ interface GalleryViewProps {
   initialCoverPhotoId?: string | null
 }
 
-export default function GalleryView({ gallery, photos, userId, initialCoverPhotoId }: GalleryViewProps) {
+export default function GalleryView({ gallery, photos: initialPhotos, userId, initialCoverPhotoId }: GalleryViewProps) {
   const router = useRouter()
   const [showCoverSelector, setShowCoverSelector] = useState(false)
   const [showShareModal, setShowShareModal] = useState(false)
@@ -29,6 +30,12 @@ export default function GalleryView({ gallery, photos, userId, initialCoverPhoto
   const [userRole, setUserRole] = useState<string | null>(null)
   const [deletingGallery, setDeletingGallery] = useState(false)
   const [showDeleteModal, setShowDeleteModal] = useState(false)
+  const [error, setError] = useState<{ isOpen: boolean; message: string }>({ isOpen: false, message: '' })
+  const [photos, setPhotos] = useState<Photo[]>(initialPhotos)
+
+  useEffect(() => {
+    setPhotos(initialPhotos)
+  }, [initialPhotos])
 
   useEffect(() => {
     const role = getLocalStorageWithExpiry("user_role")
@@ -84,15 +91,19 @@ export default function GalleryView({ gallery, photos, userId, initialCoverPhoto
         setShowCoverSelector(false)
         router.refresh()
       } else {
-        alert("Failed to update cover photo")
+        setError({ isOpen: true, message: "Failed to update cover media" })
       }
     } catch (error) {
-      alert("Failed to update cover photo")
+      setError({ isOpen: true, message: "Failed to update cover media" })
     }
   }
 
   const handlePhotosAdded = () => {
     setShowUploadArea(false)
+    router.refresh()
+  }
+
+  const handlePhotoDeleted = () => {
     router.refresh()
   }
 
@@ -111,12 +122,12 @@ export default function GalleryView({ gallery, photos, userId, initialCoverPhoto
       if (response.ok) {
         router.push("/galleries")
       } else {
-        const error = await response.json()
-        alert(error.error || "Failed to delete gallery")
+        const errorData = await response.json()
+        setError({ isOpen: true, message: errorData.error || "Failed to delete gallery" })
       }
     } catch (error) {
       console.error("Error deleting gallery:", error)
-      alert("Failed to delete gallery")
+      setError({ isOpen: true, message: "Failed to delete gallery" })
     } finally {
       setDeletingGallery(false)
     }
@@ -139,7 +150,7 @@ export default function GalleryView({ gallery, photos, userId, initialCoverPhoto
         <div className="mb-12">
           <div className="flex items-center justify-between mb-6">
             <div>
-              <h2 className="text-2xl font-semibold text-foreground">Gallery Cover</h2>
+              <h2 className="text-2xl font-semibold text-foreground">Gallery Cover Media</h2>
               {gallery.event_date && (
                 <p className="text-sm text-muted-foreground mt-1">
                   Event Date: {new Date(gallery.event_date).toLocaleDateString()}
@@ -197,14 +208,14 @@ export default function GalleryView({ gallery, photos, userId, initialCoverPhoto
           </div>
         </div>
 
-        {/* Photos section */}
+        {/* Media section */}
         <div className="mb-8">
           <div className="flex items-center justify-between mb-6">
-            <h2 className="text-2xl font-semibold text-foreground">Photos ({photos.length})</h2>
+            <h2 className="text-2xl font-semibold text-foreground">Media ({photos.length})</h2>
             <Button
               onClick={() => setShowUploadArea(!showUploadArea)}
             >
-              {showUploadArea ? "Cancel Upload" : "Upload Photos"}
+              {showUploadArea ? "Cancel Upload" : "Upload Media"}
             </Button>
           </div>
 
@@ -224,6 +235,7 @@ export default function GalleryView({ gallery, photos, userId, initialCoverPhoto
             coverPhotoId={coverPhotoId}
             userId={gallery.user_id}
             userRole={userRole}
+            onPhotoDeleted={handlePhotoDeleted}
           />
         </div>
       </main>
@@ -248,9 +260,14 @@ export default function GalleryView({ gallery, photos, userId, initialCoverPhoto
         onClose={() => setShowDeleteModal(false)}
         onConfirm={handleDeleteConfirm}
         title="Delete Gallery"
-        description="Are you sure you want to delete this gallery? All photos in this gallery will also be deleted."
+        description="Are you sure you want to delete this gallery? All media in this gallery will also be deleted."
         itemName={gallery.name}
         isLoading={deletingGallery}
+      />
+      <ErrorDialog
+        isOpen={error.isOpen}
+        onClose={() => setError({ isOpen: false, message: '' })}
+        message={error.message}
       />
     </div>
   )

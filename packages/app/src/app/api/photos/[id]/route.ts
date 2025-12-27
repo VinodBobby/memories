@@ -35,7 +35,7 @@ export async function DELETE(
     const { data: userRoleData } = userRoleResult;
 
     if (photoError || !photo) {
-      return NextResponse.json({ error: 'Photo not found' }, { status: 404 });
+      return NextResponse.json({ error: 'Media not found' }, { status: 404 });
     }
 
     // Check if user is creator (no DB call needed - we already have the data)
@@ -46,7 +46,7 @@ export async function DELETE(
 
     if (!userIsCreator && !userIsAdmin) {
       return NextResponse.json(
-        { error: 'Forbidden: Only the creator or admin can delete this photo' },
+        { error: 'Forbidden: Only the creator or admin can delete this media' },
         { status: 403 }
       );
     }
@@ -84,7 +84,7 @@ export async function DELETE(
     return NextResponse.json({ success: true });
   } catch (error) {
     return NextResponse.json(
-      { error: error instanceof Error ? error.message : 'Failed to delete photo' },
+      { error: error instanceof Error ? error.message : 'Failed to delete media' },
       { status: 500 }
     );
   }

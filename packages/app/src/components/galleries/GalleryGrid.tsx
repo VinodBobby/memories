@@ -10,6 +10,7 @@ import { Card, CardContent } from "@/components/ui/card"
 import { Button } from "@/components/ui/button"
 import ShareGalleryModal from "@/components/galleries/ShareGalleryModal"
 import DeleteConfirmationModal from "@/components/common/DeleteConfirmationModal"
+import ErrorDialog from "@/components/common/ErrorDialog"
 import type { Gallery } from "@memories/shared"
 
 interface GalleryWithCover extends Gallery {
@@ -21,9 +22,10 @@ interface GalleryGridProps {
   galleries: GalleryWithCover[]
   userRole?: string | null
   currentUserId?: string | null
+  onGalleryDeleted?: () => void
 }
 
-export default function GalleryGrid({ galleries, userRole, currentUserId }: GalleryGridProps) {
+export default function GalleryGrid({ galleries, userRole, currentUserId, onGalleryDeleted }: GalleryGridProps) {
   const [shareModal, setShareModal] = useState<{ isOpen: boolean; galleryId: string; galleryName: string }>({
     isOpen: false,
     galleryId: "",
@@ -34,6 +36,7 @@ export default function GalleryGrid({ galleries, userRole, currentUserId }: Gall
     gallery: null,
   })
   const [deletingGalleryId, setDeletingGalleryId] = useState<string | null>(null)
+  const [error, setError] = useState<{ isOpen: boolean; message: string }>({ isOpen: false, message: '' })
   const router = useRouter()
 
   const handleShare = (e: React.MouseEvent, galleryId: string, galleryName: string) => {
@@ -61,14 +64,18 @@ export default function GalleryGrid({ galleries, userRole, currentUserId }: Gall
       })
 
       if (response.ok) {
-        router.refresh()
+        if (onGalleryDeleted) {
+          onGalleryDeleted()
+        } else {
+          router.refresh()
+        }
       } else {
-        const error = await response.json()
-        alert(error.error || "Failed to delete gallery")
+        const errorData = await response.json()
+        setError({ isOpen: true, message: errorData.error || "Failed to delete gallery" })
       }
     } catch (error) {
       console.error("Error deleting gallery:", error)
-      alert("Failed to delete gallery")
+      setError({ isOpen: true, message: "Failed to delete gallery" })
     } finally {
       setDeletingGalleryId(null)
     }
@@ -134,7 +141,7 @@ export default function GalleryGrid({ galleries, userRole, currentUserId }: Gall
                 </div>
                 <div className="space-y-1">
                   <p className="text-sm text-muted-foreground">
-                    {gallery.photoCount === 1 ? "1 photo" : `${gallery.photoCount || 0} photos`}
+                    {gallery.photoCount === 1 ? "1 media" : `${gallery.photoCount || 0} media`}
                   </p>
                   {gallery.event_date && (
                     <p className="text-xs text-muted-foreground">
@@ -160,9 +167,14 @@ export default function GalleryGrid({ galleries, userRole, currentUserId }: Gall
         onClose={() => setDeleteModal({ isOpen: false, gallery: null })}
         onConfirm={handleDeleteConfirm}
         title="Delete Gallery"
-        description="Are you sure you want to delete this gallery? All photos in this gallery will also be deleted."
+        description="Are you sure you want to delete this gallery? All media in this gallery will also be deleted."
         itemName={deleteModal.gallery?.name}
         isLoading={deletingGalleryId === deleteModal.gallery?.id}
+      />
+      <ErrorDialog
+        isOpen={error.isOpen}
+        onClose={() => setError({ isOpen: false, message: '' })}
+        message={error.message}
       />
     </>
   )

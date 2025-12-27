@@ -53,7 +53,7 @@ export default async function RegisterPage() {
               <Card>
                 <CardHeader>
                   <CardTitle>Create Account</CardTitle>
-                  <CardDescription>Join Memories to start organizing your photo galleries</CardDescription>
+                  <CardDescription>Join Memories to start organizing your media galleries</CardDescription>
                 </CardHeader>
 
                 <CardContent>

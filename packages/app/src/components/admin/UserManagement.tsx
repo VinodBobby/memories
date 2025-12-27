@@ -2,6 +2,7 @@
 
 import { useEffect, useState } from 'react';
 import type { UserRole } from '@memories/shared';
+import ErrorDialog from '@/components/common/ErrorDialog';
 
 interface User {
   id: string;
@@ -15,6 +16,7 @@ export default function UserManagement() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [updating, setUpdating] = useState<string | null>(null);
+  const [errorDialog, setErrorDialog] = useState<{ isOpen: boolean; message: string }>({ isOpen: false, message: '' });
 
   useEffect(() => {
     fetchUsers();
@@ -62,7 +64,7 @@ export default function UserManagement() {
       // Refresh users list
       await fetchUsers();
     } catch (err) {
-      alert(err instanceof Error ? err.message : 'Failed to update role');
+      setErrorDialog({ isOpen: true, message: err instanceof Error ? err.message : 'Failed to update role' });
     } finally {
       setUpdating(null);
     }
@@ -152,6 +154,11 @@ export default function UserManagement() {
           )}
         </div>
       </div>
+      <ErrorDialog
+        isOpen={errorDialog.isOpen}
+        onClose={() => setErrorDialog({ isOpen: false, message: '' })}
+        message={errorDialog.message}
+      />
     </div>
   );
 }

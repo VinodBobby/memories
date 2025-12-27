@@ -5,6 +5,7 @@ import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import { useRouter } from 'next/navigation';
+import ErrorDialog from '@/components/common/ErrorDialog';
 
 interface CreateGalleryModalProps {
   isOpen: boolean;
@@ -16,6 +17,7 @@ export default function CreateGalleryModal({ isOpen, onClose, onCreateGallery }:
   const [galleryName, setGalleryName] = useState('');
   const [eventDate, setEventDate] = useState('');
   const [loading, setLoading] = useState(false);
+  const [error, setError] = useState<{ isOpen: boolean; message: string }>({ isOpen: false, message: '' });
   const router = useRouter();
 
   const handleSubmit = async (e: React.FormEvent) => {
@@ -50,11 +52,11 @@ export default function CreateGalleryModal({ isOpen, onClose, onCreateGallery }:
           window.location.href = '/galleries';
         }
       } else {
-        const error = await response.json();
-        alert(error.error || 'Failed to create gallery');
+        const errorData = await response.json();
+        setError({ isOpen: true, message: errorData.error || 'Failed to create gallery' });
       }
     } catch (error) {
-      alert('Failed to create gallery');
+      setError({ isOpen: true, message: 'Failed to create gallery' });
     } finally {
       setLoading(false);
     }
@@ -115,6 +117,11 @@ export default function CreateGalleryModal({ isOpen, onClose, onCreateGallery }:
           </div>
         </form>
       </DialogContent>
+      <ErrorDialog
+        isOpen={error.isOpen}
+        onClose={() => setError({ isOpen: false, message: '' })}
+        message={error.message}
+      />
     </Dialog>
   );
 }

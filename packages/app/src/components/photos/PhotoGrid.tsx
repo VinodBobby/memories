@@ -5,6 +5,7 @@ import { Maximize2, Play, Trash2 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import FullscreenLightbox from '@/components/photos/FullscreenLightbox';
 import DeleteConfirmationModal from '@/components/common/DeleteConfirmationModal';
+import ErrorDialog from '@/components/common/ErrorDialog';
 import type { Photo } from '@memories/shared';
 import { useRouter } from 'next/navigation';
 
@@ -14,6 +15,7 @@ interface PhotoGridProps {
   coverPhotoId?: string | null;
   userId?: string; // Gallery owner user_id
   userRole?: string | null; // Current user's role
+  onPhotoDeleted?: () => void;
 }
 
 interface PhotoWithSrc extends Photo {
@@ -23,13 +25,14 @@ interface PhotoWithSrc extends Photo {
   isCover?: boolean;
 }
 
-export default function PhotoGrid({ photos, galleryId, coverPhotoId, userId, userRole }: PhotoGridProps) {
+export default function PhotoGrid({ photos, galleryId, coverPhotoId, userId, userRole, onPhotoDeleted }: PhotoGridProps) {
   const [lightboxPhoto, setLightboxPhoto] = useState<{ photoId: string; autoplay: boolean } | null>(null);
   const [deletingPhotoId, setDeletingPhotoId] = useState<string | null>(null);
   const [deleteModal, setDeleteModal] = useState<{ isOpen: boolean; photo: PhotoWithSrc | null }>({
     isOpen: false,
     photo: null,
   });
+  const [error, setError] = useState<{ isOpen: boolean; message: string }>({ isOpen: false, message: '' });
   const router = useRouter();
 
   const imageServiceUrl = useMemo(
@@ -82,7 +85,7 @@ export default function PhotoGrid({ photos, galleryId, coverPhotoId, userId, use
   if (photos.length === 0) {
     return (
       <div className="text-center py-12">
-        <p className="text-muted-foreground">No photos in this gallery yet.</p>
+        <p className="text-muted-foreground">No media in this gallery yet.</p>
       </div>
     );
   }
@@ -113,14 +116,18 @@ export default function PhotoGrid({ photos, galleryId, coverPhotoId, userId, use
       });
 
       if (response.ok) {
-        router.refresh();
+        if (onPhotoDeleted) {
+          onPhotoDeleted();
+        } else {
+          router.refresh();
+        }
       } else {
-        const error = await response.json();
-        alert(error.error || 'Failed to delete photo');
+        const errorData = await response.json();
+        setError({ isOpen: true, message: errorData.error || 'Failed to delete media' });
       }
     } catch (error) {
-      console.error('Error deleting photo:', error);
-      alert('Failed to delete photo');
+      console.error('Error deleting media:', error);
+      setError({ isOpen: true, message: 'Failed to delete media' });
     } finally {
       setDeletingPhotoId(null);
     }
@@ -194,7 +201,7 @@ export default function PhotoGrid({ photos, galleryId, coverPhotoId, userId, use
                     onClick={(e) => handleDeleteClick(photo, e)}
                     disabled={deletingPhotoId === photo.id}
                     className="opacity-0 group-hover:opacity-100 transition-opacity bg-destructive hover:bg-destructive/90 text-destructive-foreground"
-                    title="Delete photo"
+                    title="Delete media"
                   >
                     <Trash2 className="w-4 h-4" />
                   </Button>
@@ -232,10 +239,15 @@ export default function PhotoGrid({ photos, galleryId, coverPhotoId, userId, use
         isOpen={deleteModal.isOpen}
         onClose={() => setDeleteModal({ isOpen: false, photo: null })}
         onConfirm={handleDeleteConfirm}
-        title="Delete Photo"
-        description="Are you sure you want to delete this photo?"
+        title="Delete Media"
+        description="Are you sure you want to delete this media?"
         itemName={deleteModal.photo?.original_filename}
         isLoading={deletingPhotoId === deleteModal.photo?.id}
+      />
+      <ErrorDialog
+        isOpen={error.isOpen}
+        onClose={() => setError({ isOpen: false, message: '' })}
+        message={error.message}
       />
     </>
   );

@@ -95,7 +95,7 @@ export default function UploadPhotoButton({
         disabled={uploading}
         className="bg-indigo-600 text-white px-4 py-2 rounded-md hover:bg-indigo-700 disabled:opacity-50"
       >
-        {uploading ? 'Uploading...' : 'Upload Photo'}
+        {uploading ? 'Uploading...' : 'Upload Media'}
       </button>
       {error && (
         <p className="text-red-600 text-sm mt-2">{error}</p>

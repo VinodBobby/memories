@@ -90,8 +90,8 @@ export async function generateMetadata({
   const { gallery, coverImageUrl, photoCount } = galleryData;
   const title = `${gallery.name} - Memories`;
   const description = photoCount > 0 
-    ? `${gallery.name} - A photo gallery with ${photoCount} ${photoCount === 1 ? 'photo' : 'photos'}. View and share your memories.`
-    : `${gallery.name} - A photo gallery on Memories. View and share your memories.`;
+    ? `${gallery.name} - A media gallery with ${photoCount} ${photoCount === 1 ? 'media' : 'media'}. View and share your memories.`
+    : `${gallery.name} - A media gallery on Memories. View and share your memories.`;
 
   const baseUrl = process.env.NEXT_PUBLIC_APP_URL || 'http://localhost:8080';
   const galleryUrl = `${baseUrl}/galleries/${id}`;

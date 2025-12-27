@@ -211,7 +211,7 @@ export default function PhotoUploadArea({ galleryId, onPhotosAdded, onCancel }: 
               disabled={uploading || selectedFiles.length === 0}
               className="flex-1"
             >
-              {uploading ? 'Uploading...' : `Upload ${selectedFiles.length} Photo${selectedFiles.length !== 1 ? 's' : ''}`}
+              {uploading ? 'Uploading...' : `Upload ${selectedFiles.length} Media${selectedFiles.length !== 1 ? '' : ''}`}
             </Button>
           </div>
         </div>

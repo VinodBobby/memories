@@ -36,7 +36,7 @@ export default function CoverPhotoSelector({ photos, onSelectCover, onClose }: C
     <div className="fixed inset-0 bg-black/50 backdrop-blur-sm z-50 flex items-center justify-center p-4">
       <div className="bg-card rounded-xl shadow-2xl w-full max-w-2xl max-h-[90vh] overflow-y-auto border border-border">
         <div className="sticky top-0 flex items-center justify-between p-6 border-b border-border bg-card">
-          <h2 className="text-xl font-bold text-foreground">Select Cover Photo</h2>
+          <h2 className="text-xl font-bold text-foreground">Select Cover Media</h2>
           <button onClick={onClose} className="text-muted-foreground hover:text-foreground transition-colors">
             <X className="w-6 h-6" />
           </button>
