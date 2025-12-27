@@ -1,8 +1,33 @@
 import fetch from 'cross-fetch';
+import { Buffer } from 'node:buffer';
 import { createClient } from '@supabase/supabase-js';
 import type { Photo } from '@memories/shared';
 
 const databaseSchema = process.env.DATABASE_SCHEMA || 'api';
+
+function decodeJwtPayload(token: string) {
+  const segments = token.split('.');
+  if (segments.length < 2) {
+    throw new Error('Malformed JWT');
+  }
+
+  const payload = Buffer.from(segments[1], 'base64url').toString('utf8');
+  return JSON.parse(payload) as Record<string, unknown>;
+}
+
+function assertServiceRoleKey(key: string) {
+  try {
+    const payload = decodeJwtPayload(key);
+    const role = payload.role;
+
+    if (role !== 'service_role') {
+      throw new Error(`Expected JWT role "service_role" but received "${role}"`);
+    }
+  } catch (error) {
+    const details = error instanceof Error ? error.message : 'Unknown error';
+    throw new Error(`Invalid DATABASE_SERVICE_ROLE_KEY: ${details}`);
+  }
+}
 
 function getServiceRoleClient() {
   const databaseUrl = process.env.DATABASE_URL;
@@ -21,6 +46,8 @@ function getServiceRoleClient() {
       `  Make sure the values are not placeholders (e.g., "your-local-service-role-key")`
     );
   }
+
+  assertServiceRoleKey(databaseServiceKey);
 
   return createClient(databaseUrl, databaseServiceKey, {
     db: {
