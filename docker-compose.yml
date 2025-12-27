@@ -15,6 +15,7 @@ services:
       - PROCESSED_DIR=${PROCESSED_DIR:-/app/processed}
       - DATABASE_URL=${DATABASE_URL}
       - DATABASE_SERVICE_ROLE_KEY=${DATABASE_SERVICE_ROLE_KEY}
+      - ALLOWED_ORIGINS=${ALLOWED_ORIGINS:-http://localhost:8080}
     volumes:
       # Use environment variables for external drive paths, or default to local paths
       # Example: UPLOAD_VOLUME=/mnt/external-drive/uploads PROCESSED_VOLUME=/mnt/external-drive/processed

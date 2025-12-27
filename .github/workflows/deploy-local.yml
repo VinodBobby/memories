@@ -295,9 +295,15 @@ jobs:
           DATABASE_SERVICE_ROLE_KEY: ${{ secrets.DATABASE_SERVICE_ROLE_KEY }}
           DOCKER_IMAGE: ${{ needs.build-and-publish.outputs.image }}
           UPLOAD_VOLUME_SECRET: ${{ secrets.UPLOAD_VOLUME }}
+          UPLOAD_VOLUME_VAR: ${{ vars.UPLOAD_VOLUME }}
           PROCESSED_VOLUME_SECRET: ${{ secrets.PROCESSED_VOLUME }}
+          PROCESSED_VOLUME_VAR: ${{ vars.PROCESSED_VOLUME }}
           UPLOAD_DIR_SECRET: ${{ secrets.UPLOAD_DIR }}
+          UPLOAD_DIR_VAR: ${{ vars.UPLOAD_DIR }}
           PROCESSED_DIR_SECRET: ${{ secrets.PROCESSED_DIR }}
+          PROCESSED_DIR_VAR: ${{ vars.PROCESSED_DIR }}
+          ALLOWED_ORIGINS_SECRET: ${{ secrets.ALLOWED_ORIGINS }}
+          ALLOWED_ORIGINS_VAR: ${{ vars.ALLOWED_ORIGINS }}
           NODE_ENV: production
           PORT: 8081
         run: |
@@ -313,11 +319,14 @@ jobs:
             exit 1
           fi
 
-          # Set default USB drive paths if not provided in secrets
-          export UPLOAD_VOLUME="${UPLOAD_VOLUME_SECRET:-/media/usbdrive/memories/uploads}"
-          export PROCESSED_VOLUME="${PROCESSED_VOLUME_SECRET:-/media/usbdrive/memories/processed}"
-          export UPLOAD_DIR="${UPLOAD_DIR_SECRET:-/app/uploads}"
-          export PROCESSED_DIR="${PROCESSED_DIR_SECRET:-/app/processed}"
+          # Set storage paths with fallback chain: secret > variable > default
+          # Priority order: secrets.* > vars.* > default
+          export UPLOAD_VOLUME="${UPLOAD_VOLUME_SECRET:-${UPLOAD_VOLUME_VAR:-/media/usbdrive/memories/uploads}}"
+          export PROCESSED_VOLUME="${PROCESSED_VOLUME_SECRET:-${PROCESSED_VOLUME_VAR:-/media/usbdrive/memories/processed}}"
+          export UPLOAD_DIR="${UPLOAD_DIR_SECRET:-${UPLOAD_DIR_VAR:-/app/uploads}}"
+          export PROCESSED_DIR="${PROCESSED_DIR_SECRET:-${PROCESSED_DIR_VAR:-/app/processed}}"
+          export ALLOWED_ORIGINS="${ALLOWED_ORIGINS_SECRET:-${ALLOWED_ORIGINS_VAR:-https://memories.vinod.one,http://localhost:8080}}"
+          echo "CORS allowed origins: $ALLOWED_ORIGINS"
 
           echo "Using storage volumes:"
           echo "  UPLOAD_VOLUME: $UPLOAD_VOLUME"
@@ -333,7 +342,7 @@ jobs:
             docker compose -f docker-compose.yml -f docker-compose.prod.yml logs --tail=50 || true
             exit 1
           fi
-          
+
           echo "Containers started, checking status..."
           sleep 2
           docker compose -f docker-compose.yml -f docker-compose.prod.yml ps
