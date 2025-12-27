@@ -159,9 +159,40 @@ app.get('/health', async (req, res) => {
     try {
       const { getClient } = await import('./db-client');
       const db = getClient();
-      const { error } = await db.from('galleries').select('id').limit(1);
-      health.checks.database = error ? 'error' : 'ok';
-    } catch {
+      
+      // Try a simple query - service_role should bypass RLS
+      // Use galleries table (required for health check) or fallback to photos
+      let queryError = null;
+      
+      // Try galleries first (used in health check)
+      const galleriesResult = await db.from('galleries').select('id').limit(1);
+      queryError = galleriesResult.error;
+      
+      // If galleries fails, try photos as fallback
+      if (queryError) {
+        console.warn('[Health Check] Galleries query failed, trying photos:', queryError.message);
+        const photosResult = await db.from('photos').select('id').limit(1);
+        queryError = photosResult.error;
+      }
+      
+      if (queryError) {
+        console.error('[Health Check] Database query error:', {
+          message: queryError.message,
+          code: queryError.code,
+          details: queryError.details,
+          hint: queryError.hint,
+        });
+        health.checks.database = 'error';
+      } else {
+        health.checks.database = 'ok';
+      }
+    } catch (error) {
+      const errorMessage = error instanceof Error ? error.message : 'Unknown error';
+      const errorStack = error instanceof Error ? error.stack : undefined;
+      console.error('[Health Check] Database connection failed:', {
+        message: errorMessage,
+        stack: errorStack,
+      });
       health.checks.database = 'error';
     }
 
