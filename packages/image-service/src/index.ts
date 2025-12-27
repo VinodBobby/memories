@@ -204,6 +204,12 @@ app.post('/api/upload', upload.single('file'), async (req, res) => {
       return res.status(400).json({ error: 'Missing gallery_id or user_id' });
     }
 
+    // Extract JWT token from Authorization header if present
+    const authHeader = req.headers.authorization;
+    const userToken = authHeader?.startsWith('Bearer ') 
+      ? authHeader.substring(7) 
+      : undefined;
+
     const result = await processImage(
       req.file.path,
       req.file.originalname,
@@ -222,7 +228,7 @@ app.post('/api/upload', upload.single('file'), async (req, res) => {
       height: result.height,
       file_size: result.file_size,
       mime_type: req.file.mimetype,
-    });
+    }, userToken);
 
     res.json({
       success: true,
