@@ -4,6 +4,7 @@ import fs from 'fs/promises';
 import { createHash } from 'crypto';
 import { v4 as uuidv4 } from 'uuid';
 import type { ImageProcessingResult } from '@memories/shared';
+import { isRawFormat, convertRawToProcessable } from './raw-converter';
 
 const THUMBNAIL_WIDTH = 300;
 const THUMBNAIL_HEIGHT = 300;
@@ -39,14 +40,69 @@ export async function processImage(
   const isSvg = ext.toLowerCase() === '.svg' || 
                 originalFilename.toLowerCase().endsWith('.svg');
   
+  // Check for RAW formats that need conversion
+  const isRaw = isRawFormat(originalFilename);
+  
+  // Convert RAW to TIFF if needed
+  let actualInputPath = inputPath;
+  let convertedTiffPath: string | null = null;
+  
+  if (isRaw) {
+    convertedTiffPath = path.join(processedDir, `${fileId}-${baseName}-converted.tiff`);
+    try {
+      await convertRawToProcessable(inputPath, convertedTiffPath, {
+        usePreview: true, // Use embedded preview for speed
+        quality: 95,
+      });
+      actualInputPath = convertedTiffPath;
+    } catch (error) {
+      // Clean up on failure
+      if (convertedTiffPath) {
+        await fs.unlink(convertedTiffPath).catch(() => {});
+      }
+      throw new Error(
+        `Failed to convert RAW file: ${error instanceof Error ? error.message : 'Unknown error'}`
+      );
+    }
+  }
+  
   // Create base image instance
-  const baseImage = sharp(inputPath);
+  let baseImage: sharp.Sharp;
+  try {
+    baseImage = sharp(actualInputPath);
+  } catch (error) {
+    // Clean up converted file if it exists
+      if (convertedTiffPath) {
+        await fs.unlink(convertedTiffPath).catch(() => {});
+      }
+    throw new Error(
+      `Failed to process image format. Sharp library may not support this format. ` +
+      `Supported formats: JPEG, PNG, GIF, WebP, SVG, TIFF, BMP, AVIF, HEIF, HEIC. ` +
+      `Error: ${error instanceof Error ? error.message : 'Unknown error'}`
+    );
+  }
   
   // Get metadata - for SVG, Sharp will rasterize to get dimensions
-  const metadata = await baseImage.metadata();
+  let metadata: sharp.Metadata;
+  try {
+    metadata = await baseImage.metadata();
+  } catch (error) {
+    // Clean up converted file if it exists
+    if (convertedTiffPath) {
+      await fs.unlink(convertedTiffPath).catch(() => {});
+    }
+    throw new Error(
+      `Failed to read image metadata. The file may be corrupted or in an unsupported format. ` +
+      `Error: ${error instanceof Error ? error.message : 'Unknown error'}`
+    );
+  }
 
   // Handle cases where dimensions might not be available (corrupted files)
   if (!metadata.width || !metadata.height) {
+    // Clean up converted file if it exists
+    if (convertedTiffPath) {
+      await fs.unlink(convertedTiffPath).catch(() => {});
+    }
     throw new Error('Unable to determine image dimensions. The file may be corrupted or in an unsupported format.');
   }
 
@@ -57,79 +113,89 @@ export async function processImage(
 
   await fs.copyFile(inputPath, originalProcessedPath);
 
-  // Determine if image is small (already below threshold dimensions)
-  // Small images should preserve quality better
-  const isSmallImage = 
-    (metadata.width! <= SMALL_IMAGE_THRESHOLD && 
-     metadata.height! <= SMALL_IMAGE_THRESHOLD) ||
-    isSmallFile; // Also consider file size
+  try {
+    // Determine if image is small (already below threshold dimensions)
+    // Small images should preserve quality better
+    const isSmallImage = 
+      (metadata.width! <= SMALL_IMAGE_THRESHOLD && 
+       metadata.height! <= SMALL_IMAGE_THRESHOLD) ||
+      isSmallFile; // Also consider file size
 
-  // Create optimized WebP with max dimensions to reduce file size
-  // If image is larger than MAX_WEBP_WIDTH/HEIGHT, resize it while maintaining aspect ratio
-  // If image is already small, don't resize it to preserve quality
-  // For SVG, always rasterize to max dimensions
-  const shouldResize = 
-    isSvg || // Always resize SVG to rasterize
-    (!isSmallImage && 
-     (metadata.width! > MAX_WEBP_WIDTH || metadata.height! > MAX_WEBP_HEIGHT));
-  
-  let webpImage = baseImage.clone();
-  if (shouldResize) {
-    webpImage = webpImage.resize(MAX_WEBP_WIDTH, MAX_WEBP_HEIGHT, {
-      fit: 'inside', // Maintain aspect ratio, fit within bounds
-      withoutEnlargement: true, // Don't enlarge if smaller than max
-    });
+    // Create optimized WebP with max dimensions to reduce file size
+    // If image is larger than MAX_WEBP_WIDTH/HEIGHT, resize it while maintaining aspect ratio
+    // If image is already small, don't resize it to preserve quality
+    // For SVG, always rasterize to max dimensions
+    const shouldResize = 
+      isSvg || // Always resize SVG to rasterize
+      (!isSmallImage && 
+       (metadata.width! > MAX_WEBP_WIDTH || metadata.height! > MAX_WEBP_HEIGHT));
+    
+    let webpImage = baseImage.clone();
+    if (shouldResize) {
+      webpImage = webpImage.resize(MAX_WEBP_WIDTH, MAX_WEBP_HEIGHT, {
+        fit: 'inside', // Maintain aspect ratio, fit within bounds
+        withoutEnlargement: true, // Don't enlarge if smaller than max
+      });
+    }
+    
+    // Use higher quality for small images to preserve their quality
+    // Use standard quality for large images (they can afford compression)
+    const webpQuality = isSmallImage ? WEBP_QUALITY_SMALL : WEBP_QUALITY;
+    
+    await webpImage
+      .webp({ 
+        quality: webpQuality,
+        effort: 4, // Balance between compression and speed (0-6, 4 is good default)
+      })
+      .toFile(webpPath);
+
+    // Create thumbnail
+    await baseImage
+      .clone()
+      .resize(THUMBNAIL_WIDTH, THUMBNAIL_HEIGHT, {
+        fit: 'cover',
+        position: 'center',
+        kernel: 'lanczos3', // Better quality resampling for downscaling
+      })
+      .webp({ 
+        quality: 85, // Higher quality to reduce pixelation
+        effort: 4,
+      })
+      .toFile(thumbnailPath);
+
+    // Compute content hashes for cache busting
+    const [webpHash, thumbnailHash] = await Promise.all([
+      computeFileHash(webpPath),
+      computeFileHash(thumbnailPath),
+    ]);
+
+    // Rename files to include hash for cache busting
+    const webpPathWithHash = path.join(processedDir, `${fileId}-${baseName}-${webpHash}.webp`);
+    const thumbnailPathWithHash = path.join(processedDir, `${fileId}-${baseName}-thumb-${thumbnailHash}.webp`);
+
+    await Promise.all([
+      fs.rename(webpPath, webpPathWithHash),
+      fs.rename(thumbnailPath, thumbnailPathWithHash),
+    ]);
+
+    const stats = await fs.stat(webpPathWithHash);
+
+    return {
+      original_path: path.relative(processedDir, originalProcessedPath),
+      webp_path: path.relative(processedDir, webpPathWithHash),
+      thumbnail_path: path.relative(processedDir, thumbnailPathWithHash),
+      width: metadata.width,
+      height: metadata.height,
+      file_size: stats.size,
+    };
+  } finally {
+    // Clean up converted TIFF if it was created
+    if (convertedTiffPath) {
+      await fs.unlink(convertedTiffPath).catch(() => {
+        // Ignore cleanup errors
+      });
+    }
   }
-  
-  // Use higher quality for small images to preserve their quality
-  // Use standard quality for large images (they can afford compression)
-  const webpQuality = isSmallImage ? WEBP_QUALITY_SMALL : WEBP_QUALITY;
-  
-  await webpImage
-    .webp({ 
-      quality: webpQuality,
-      effort: 4, // Balance between compression and speed (0-6, 4 is good default)
-    })
-    .toFile(webpPath);
-
-  // Create thumbnail
-  await baseImage
-    .clone()
-    .resize(THUMBNAIL_WIDTH, THUMBNAIL_HEIGHT, {
-      fit: 'cover',
-      position: 'center',
-    })
-    .webp({ 
-      quality: 70, // Slightly lower for thumbnails
-      effort: 4,
-    })
-    .toFile(thumbnailPath);
-
-  // Compute content hashes for cache busting
-  const [webpHash, thumbnailHash] = await Promise.all([
-    computeFileHash(webpPath),
-    computeFileHash(thumbnailPath),
-  ]);
-
-  // Rename files to include hash for cache busting
-  const webpPathWithHash = path.join(processedDir, `${fileId}-${baseName}-${webpHash}.webp`);
-  const thumbnailPathWithHash = path.join(processedDir, `${fileId}-${baseName}-thumb-${thumbnailHash}.webp`);
-
-  await Promise.all([
-    fs.rename(webpPath, webpPathWithHash),
-    fs.rename(thumbnailPath, thumbnailPathWithHash),
-  ]);
-
-  const stats = await fs.stat(webpPathWithHash);
-
-  return {
-    original_path: path.relative(processedDir, originalProcessedPath),
-    webp_path: path.relative(processedDir, webpPathWithHash),
-    thumbnail_path: path.relative(processedDir, thumbnailPathWithHash),
-    width: metadata.width,
-    height: metadata.height,
-    file_size: stats.size,
-  };
 }
 
 async function computeFileHash(filePath: string): Promise<string> {

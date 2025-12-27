@@ -21,6 +21,24 @@ services:
       - ${UPLOAD_VOLUME:-./packages/image-service/uploads}:${UPLOAD_DIR:-/app/uploads}
       - ${PROCESSED_VOLUME:-./packages/image-service/processed}:${PROCESSED_DIR:-/app/processed}
     restart: unless-stopped
+    # Resource limits and reservations
+    # Minimum: 1GB RAM, 1 CPU (for standard images only, no RAW)
+    # Recommended: 2GB RAM, 2 CPU (for production with occasional RAW)
+    # For heavy RAW workloads: 4GB RAM, 2-4 CPU
+    # Note: For Docker Compose (not Swarm), use mem_limit and cpus directly
+    # For Docker Swarm, use the deploy.resources section below
+    mem_limit: 2g
+    mem_reservation: 1g
+    cpus: 2
+    # Uncomment below for Docker Swarm mode:
+    # deploy:
+    #   resources:
+    #     limits:
+    #       cpus: '2'
+    #       memory: 2G
+    #     reservations:
+    #       cpus: '1'
+    #       memory: 1G
     healthcheck:
       test: ["CMD", "curl", "-f", "http://localhost:8081/health"]
       interval: 30s

@@ -8,6 +8,7 @@ import path from 'path';
 import fs from 'fs/promises';
 import { processImage } from './image-processor';
 import { createPhotoRecord } from './db-client';
+import { RAW_EXTENSIONS } from './raw-converter';
 
 const app = express();
 const PORT = process.env.PORT || 8081;
@@ -63,7 +64,7 @@ function authenticatePurgeRequest(req: express.Request, res: express.Response, n
   next();
 }
 
-// Supported image formats
+// Supported image formats (formats that can be processed)
 const SUPPORTED_IMAGE_MIMETYPES = [
   // Standard formats
   'image/jpeg',
@@ -79,7 +80,7 @@ const SUPPORTED_IMAGE_MIMETYPES = [
   'image/heif',
   'image/heic',
   'image/svg+xml',
-  // RAW formats (various MIME types)
+  // RAW formats (will be converted before processing)
   'image/x-canon-cr2',
   'image/x-canon-cr3',
   'image/x-nikon-nef',
@@ -90,7 +91,7 @@ const SUPPORTED_IMAGE_MIMETYPES = [
   'image/x-pentax-pef',
   'image/x-adobe-dng',
   'image/x-raw',
-  'application/octet-stream', // Some RAW files may have this MIME type
+  'application/octet-stream', // Some RAW files use this
 ];
 
 const upload = multer({
@@ -105,12 +106,11 @@ const upload = multer({
       return;
     }
     
-    // Fallback: Check file extension for RAW formats and other formats
+    // Fallback: Check file extension for supported formats
     const ext = file.originalname.toLowerCase().split('.').pop();
-    const rawExtensions = ['cr2', 'cr3', 'nef', 'arw', 'raf', 'orf', 'rw2', 'pef', 'dng', 'raw'];
-    const supportedExtensions = ['jpg', 'jpeg', 'png', 'gif', 'webp', 'bmp', 'tiff', 'tif', 'avif', 'heif', 'heic', 'svg', ...rawExtensions];
+    const supportedExtensions = ['jpg', 'jpeg', 'png', 'gif', 'webp', 'bmp', 'tiff', 'tif', 'avif', 'heif', 'heic', 'svg'];
     
-    if (ext && supportedExtensions.includes(ext)) {
+    if (ext && (supportedExtensions.includes(ext) || RAW_EXTENSIONS.includes(ext as typeof RAW_EXTENSIONS[number]))) {
       cb(null, true);
       return;
     }

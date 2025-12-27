@@ -29,18 +29,31 @@ export default function PhotoUploadArea({ galleryId, onPhotosAdded, onCancel }: 
     }
   };
 
+  // Check if file is a supported image format (including RAW)
+  const isSupportedImageFile = (file: File): boolean => {
+    // Check MIME type
+    if (file.type.startsWith('image/')) {
+      return true;
+    }
+    
+    // Check file extension for RAW formats (may have application/octet-stream MIME type)
+    const rawExtensions = ['.cr2', '.cr3', '.nef', '.arw', '.raf', '.orf', '.rw2', '.pef', '.dng', '.raw'];
+    const fileName = file.name.toLowerCase();
+    return rawExtensions.some(ext => fileName.endsWith(ext));
+  };
+
   const handleDrop = (e: React.DragEvent) => {
     e.preventDefault();
     e.stopPropagation();
     setIsDragActive(false);
 
-    const files = Array.from(e.dataTransfer.files).filter((file) => file.type.startsWith('image/'));
+    const files = Array.from(e.dataTransfer.files).filter(isSupportedImageFile);
     setSelectedFiles([...selectedFiles, ...files]);
   };
 
   const handleFileInput = (e: React.ChangeEvent<HTMLInputElement>) => {
     if (e.target.files) {
-      const files = Array.from(e.target.files).filter((file) => file.type.startsWith('image/'));
+      const files = Array.from(e.target.files).filter(isSupportedImageFile);
       setSelectedFiles([...selectedFiles, ...files]);
     }
   };

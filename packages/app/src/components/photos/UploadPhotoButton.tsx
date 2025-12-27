@@ -15,14 +15,27 @@ export default function UploadPhotoButton({
   const fileInputRef = useRef<HTMLInputElement>(null);
   const auth = useAuth();
 
+  // Check if file is a supported image format (including RAW)
+  const isSupportedImageFile = (file: File): boolean => {
+    // Check MIME type
+    if (file.type.startsWith('image/')) {
+      return true;
+    }
+    
+    // Check file extension for RAW formats (may have application/octet-stream MIME type)
+    const rawExtensions = ['.cr2', '.cr3', '.nef', '.arw', '.raf', '.orf', '.rw2', '.pef', '.dng', '.raw'];
+    const fileName = file.name.toLowerCase();
+    return rawExtensions.some(ext => fileName.endsWith(ext));
+  };
+
   const handleFileSelect = async (
     e: React.ChangeEvent<HTMLInputElement>
   ) => {
     const file = e.target.files?.[0];
     if (!file) return;
 
-    if (!file.type.startsWith('image/')) {
-      setError('Please select an image file');
+    if (!isSupportedImageFile(file)) {
+      setError('Please select a supported image file (JPG, PNG, WebP, GIF, BMP, TIFF, AVIF, HEIF, HEIC, SVG, or RAW format)');
       return;
     }
 
