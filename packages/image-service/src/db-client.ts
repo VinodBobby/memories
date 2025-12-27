@@ -4,61 +4,18 @@ import type { Photo } from '@memories/shared';
 
 const databaseSchema = process.env.DATABASE_SCHEMA || 'api';
 
-function getSupabaseClient(userToken?: string) {
+function getServiceRoleClient() {
   const databaseUrl = process.env.DATABASE_URL;
-  const databaseAnonKey = process.env.DATABASE_ANON_KEY;
   const databaseServiceKey = process.env.DATABASE_SERVICE_ROLE_KEY;
 
-  if (!databaseUrl) {
+  if (!databaseUrl || !databaseServiceKey) {
     const currentDir = process.cwd();
     const envHint = currentDir.includes('packages/image-service')
       ? 'packages/image-service/.env.local or root .env.local'
       : 'root .env.local or packages/image-service/.env.local';
     
     throw new Error(
-      `Missing DATABASE_URL environment variable.\n` +
-      `  Current directory: ${currentDir}\n` +
-      `  Please check your .env.local file at: ${envHint}\n` +
-      `  Make sure the values are not placeholders (e.g., "your-local-service-role-key")`
-    );
-  }
-
-  // If user token is provided, use it with anon key for authenticated requests
-  // This allows RLS policies to work correctly
-  if (userToken && databaseAnonKey) {
-    const client = createClient(databaseUrl, databaseAnonKey, {
-      db: {
-        schema: databaseSchema,
-      },
-      auth: {
-        autoRefreshToken: false,
-        persistSession: false,
-      },
-      global: {
-        fetch: (url, options = {}) => {
-          return fetch(url, {
-            ...options,
-            headers: {
-              ...options.headers,
-              'Content-Profile': databaseSchema,
-              Authorization: `Bearer ${userToken}`,
-            },
-          });
-        },
-      },
-    });
-    return client;
-  }
-
-  // Fallback to service role key if no user token (for backward compatibility)
-  if (!databaseServiceKey) {
-    const currentDir = process.cwd();
-    const envHint = currentDir.includes('packages/image-service')
-      ? 'packages/image-service/.env.local or root .env.local'
-      : 'root .env.local or packages/image-service/.env.local';
-    
-    throw new Error(
-      `Missing DATABASE_SERVICE_ROLE_KEY or DATABASE_ANON_KEY environment variables.\n` +
+      `Missing DATABASE_URL or DATABASE_SERVICE_ROLE_KEY environment variables.\n` +
       `  Current directory: ${currentDir}\n` +
       `  Please check your .env.local file at: ${envHint}\n` +
       `  Make sure the values are not placeholders (e.g., "your-local-service-role-key")`
@@ -83,16 +40,11 @@ function getSupabaseClient(userToken?: string) {
 }
 
 // Lazy initialization - only create client when needed
-let supabase: ReturnType<typeof getSupabaseClient> | null = null;
+let supabase: ReturnType<typeof getServiceRoleClient> | null = null;
 
-export function getClient(userToken?: string) {
-  // If user token is provided, create a new client with that token
-  // Otherwise, reuse the existing client (service role)
-  if (userToken) {
-    return getSupabaseClient(userToken);
-  }
+export function getClient() {
   if (!supabase) {
-    supabase = getSupabaseClient();
+    supabase = getServiceRoleClient();
   }
   return supabase;
 }
@@ -112,10 +64,11 @@ interface CreatePhotoRecordParams {
 }
 
 export async function createPhotoRecord(
-  params: CreatePhotoRecordParams,
-  userToken?: string
+  params: CreatePhotoRecordParams
 ): Promise<Photo> {
-  const client = getClient(userToken);
+  // Always use service role client - bypasses RLS
+  const client = getClient();
+  
   const { data, error } = await client
     .from('photos')
     .insert({
@@ -135,6 +88,14 @@ export async function createPhotoRecord(
     .single();
 
   if (error) {
+    console.error('[DB Client] Photo insert error:', {
+      message: error.message,
+      code: error.code,
+      details: error.details,
+      hint: error.hint,
+      gallery_id: params.gallery_id,
+      user_id: params.user_id,
+    });
     throw new Error(`Failed to create photo record: ${error.message}`);
   }
 

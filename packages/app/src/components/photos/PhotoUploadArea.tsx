@@ -77,14 +77,6 @@ export default function PhotoUploadArea({ galleryId, onPhotosAdded, onCancel }: 
         throw new Error('Not authenticated');
       }
 
-      const {
-        data: { session },
-      } = await auth.auth.getSession();
-
-      if (!session?.access_token) {
-        throw new Error('No session token available');
-      }
-
       const imageServiceUrl =
         process.env.NEXT_PUBLIC_IMAGE_SERVICE_URL || 'http://localhost:8081';
       const baseUrl = imageServiceUrl.replace(/\/+$/, '');
@@ -100,9 +92,6 @@ export default function PhotoUploadArea({ galleryId, onPhotosAdded, onCancel }: 
         const response = await fetch(uploadUrl, {
           method: 'POST',
           body: formData,
-          headers: {
-            Authorization: `Bearer ${session.access_token}`,
-          },
         });
 
         if (!response.ok) {
