@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { createAuthServer } from '@/lib/auth/server';
+import { isAdmin } from '@/lib/auth/roles';
 
 export async function GET(request: NextRequest) {
   try {
@@ -12,19 +13,8 @@ export async function GET(request: NextRequest) {
       return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
     }
 
-    // Fetch user role to check if admin
-    const { data: userRoleData, error: roleError } = await auth
-      .from('users')
-      .select('role')
-      .eq('id', user.id)
-      .single();
-
-    if (roleError) {
-      console.error('[Galleries API] Error fetching user role:', roleError);
-    }
-
-    const userRole = (userRoleData?.role as 'user' | 'admin') || 'user';
-    const isAdmin = userRole === 'admin';
+    // Check if user is admin using helper function
+    const userIsAdmin = await isAdmin(user.id);
 
     // Build query - admins see all galleries, users see only their own
     let query = auth
@@ -32,8 +22,10 @@ export async function GET(request: NextRequest) {
       .select('*')
       .eq('is_deleted', false);
 
-    // Only filter by user_id if not admin
-    if (!isAdmin) {
+    // Note: RLS policies should allow admins to see all galleries via "Admins can view any gallery"
+    // We don't filter by user_id for admins to allow RLS to handle the access control
+    // For non-admins, we still filter at app level for clarity (though RLS also enforces this)
+    if (!userIsAdmin) {
       query = query.eq('user_id', user.id);
     }
 
