@@ -1,5 +1,6 @@
 import type { Metadata } from 'next';
 import { Inter } from 'next/font/google';
+import { Analytics } from '@vercel/analytics/next';
 import './globals.css';
 import SessionVisitLogger from '@/components/analytics/SessionVisitLogger';
 import { ThemeProvider } from '@/components/theme/ThemeProvider';
@@ -32,6 +33,7 @@ export default function RootLayout({
           <SessionVisitLogger />
           {children}
         </ThemeProvider>
+        <Analytics />
       </body>
     </html>
   );
