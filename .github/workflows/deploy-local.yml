@@ -160,7 +160,14 @@ jobs:
           password: ${{ secrets.GITHUB_TOKEN }}
 
       - name: Pull Docker image
-        run: docker pull ${{ needs.build-and-publish.outputs.image }}
+        timeout-minutes: 10
+        run: |
+          echo "Pulling Docker image: ${{ needs.build-and-publish.outputs.image }}"
+          if ! timeout 600 docker pull ${{ needs.build-and-publish.outputs.image }}; then
+            echo "::error::Docker pull timed out or failed"
+            exit 1
+          fi
+          echo "✅ Image pulled successfully"
 
       - name: Verify USB drive mount
         run: |
@@ -211,7 +218,17 @@ jobs:
             exit 1
           fi
 
-          # Create subdirectories
+          # Check if directories already exist
+          UPLOADS_EXISTED=false
+          PROCESSED_EXISTED=false
+          if [ -d "/media/usbdrive/memories/uploads" ]; then
+            UPLOADS_EXISTED=true
+          fi
+          if [ -d "/media/usbdrive/memories/processed" ]; then
+            PROCESSED_EXISTED=true
+          fi
+
+          # Create subdirectories (mkdir -p is idempotent, won't fail if they exist)
           sudo mkdir -p /media/usbdrive/memories/uploads || {
             echo "::warning::Failed to create uploads directory, continuing..."
           }
@@ -219,7 +236,7 @@ jobs:
             echo "::warning::Failed to create processed directory, continuing..."
           }
 
-          # Only set permissions on directories we just created (not recursively on existing files)
+          # Only set permissions on directories (not recursively on existing files)
           # This avoids I/O errors on existing files that might have issues
           if [ -d "/media/usbdrive/memories" ] && test -r /media/usbdrive/memories 2>/dev/null; then
             # Set permissions only on the directories we need (not recursive on all files)
@@ -245,8 +262,14 @@ jobs:
             echo "::warning::Cannot set permissions - directory not accessible"
           fi
 
-          echo "✅ Storage directories created:"
-          ls -la /media/usbdrive/memories/ 2>/dev/null || echo "⚠️  Cannot list directory contents"
+          # Report status accurately
+          if [ "$UPLOADS_EXISTED" = true ] && [ "$PROCESSED_EXISTED" = true ]; then
+            echo "✅ Storage directories verified (already existed):"
+          else
+            echo "✅ Storage directories ensured:"
+          fi
+          # List directory contents, skipping the "total" line which shows disk blocks, not folder count
+          ls -la /media/usbdrive/memories/ 2>/dev/null | grep -v "^total" || echo "⚠️  Cannot list directory contents"
 
           # Verify write access (skip if directory doesn't exist)
           if [ -d "/media/usbdrive/memories" ] && test -w /media/usbdrive/memories 2>/dev/null; then
@@ -266,6 +289,7 @@ jobs:
         run: docker compose -f docker-compose.yml -f docker-compose.prod.yml down || true
 
       - name: Deploy containers
+        timeout-minutes: 10
         env:
           DATABASE_URL: ${{ secrets.DATABASE_URL }}
           DATABASE_SERVICE_ROLE_KEY: ${{ secrets.DATABASE_SERVICE_ROLE_KEY }}
@@ -301,7 +325,18 @@ jobs:
           echo "  UPLOAD_DIR: $UPLOAD_DIR"
           echo "  PROCESSED_DIR: $PROCESSED_DIR"
 
-          docker compose -f docker-compose.yml -f docker-compose.prod.yml up -d
+          echo "Starting containers..."
+          if ! timeout 600 docker compose -f docker-compose.yml -f docker-compose.prod.yml up -d; then
+            echo "::error::Docker compose command timed out or failed"
+            echo "Checking container status..."
+            docker compose -f docker-compose.yml -f docker-compose.prod.yml ps || true
+            docker compose -f docker-compose.yml -f docker-compose.prod.yml logs --tail=50 || true
+            exit 1
+          fi
+          
+          echo "Containers started, checking status..."
+          sleep 2
+          docker compose -f docker-compose.yml -f docker-compose.prod.yml ps
 
       - name: Wait for health check
         run: |

@@ -36,8 +36,24 @@ const allowedOrigins =
     'http://localhost:8080',
   ];
 
+// Log allowed origins for debugging
+console.log('[Image Service] CORS allowed origins:', allowedOrigins);
+
 const corsOptions = {
-  origin: allowedOrigins.includes('*') ? true : allowedOrigins,
+  origin: (origin, callback) => {
+    // Allow requests with no origin (like mobile apps or curl requests)
+    if (!origin) {
+      return callback(null, true);
+    }
+    
+    // Check if origin is in allowed list or wildcard is enabled
+    if (allowedOrigins.includes('*') || allowedOrigins.includes(origin)) {
+      callback(null, true);
+    } else {
+      console.warn('[Image Service] CORS blocked origin:', origin);
+      callback(new Error('Not allowed by CORS'));
+    }
+  },
   credentials: false,
   methods: ['GET', 'POST', 'DELETE', 'OPTIONS'],
   allowedHeaders: ['Content-Type', 'Authorization', 'X-API-Key'],

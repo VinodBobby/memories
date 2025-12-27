@@ -199,8 +199,8 @@ export default function GalleryView({ gallery, photos: initialPhotos, userId, in
                 className="w-full h-full object-cover"
               />
             ) : (
-              <div className="w-full h-full flex items-center justify-center">
-                <h2 className="text-5xl sm:text-6xl font-bold bg-gradient-to-r from-blue-600 to-teal-500 bg-clip-text text-transparent px-4 text-center">
+              <div className="w-full h-full flex items-center justify-center p-4">
+                <h2 className="text-4xl sm:text-5xl md:text-6xl font-bold bg-gradient-to-r from-blue-600 to-teal-500 bg-clip-text text-transparent text-center break-words max-w-full">
                   {gallery.name}
                 </h2>
               </div>

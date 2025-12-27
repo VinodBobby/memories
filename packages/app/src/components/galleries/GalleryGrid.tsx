@@ -102,8 +102,8 @@ export default function GalleryGrid({ galleries, userRole, currentUserId, onGall
                     className="w-full h-full object-cover group-hover:brightness-90 transition-all duration-200"
                   />
                 ) : (
-                  <div className="w-full h-full relative bg-gradient-to-br from-blue-50 via-teal-50 to-blue-50 flex items-center justify-center">
-                    <h3 className="text-4xl sm:text-5xl font-bold bg-gradient-to-r from-blue-600 to-teal-500 bg-clip-text text-transparent px-4 text-center">
+                  <div className="w-full h-full relative bg-gradient-to-br from-blue-50 via-teal-50 to-blue-50 flex items-center justify-center p-4">
+                    <h3 className="text-3xl sm:text-4xl md:text-5xl font-bold bg-gradient-to-r from-blue-600 to-teal-500 bg-clip-text text-transparent text-center break-words max-w-full">
                       {gallery.name}
                     </h3>
                     <div className="absolute inset-0 bg-gradient-to-t from-black/40 to-transparent opacity-0 group-hover:opacity-100 transition-opacity duration-300"></div>

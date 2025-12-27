@@ -40,6 +40,7 @@ export async function GET(request: NextRequest) {
     }
 
     // Optimize: Fetch all photos for all galleries in a single query
+    // The composite index (gallery_id, is_deleted, created_at) will optimize this query
     const galleryIds = (galleries || []).map((g: any) => g.id);
     
     if (galleryIds.length === 0) {
@@ -49,6 +50,7 @@ export async function GET(request: NextRequest) {
     }
 
     // Fetch all photos for all galleries in a single query
+    // Already optimized: only selects needed columns (no metadata JSONB)
     const { data: allPhotos, error: photosError } = await auth
       .from('photos')
       .select('id, gallery_id, webp_path, thumbnail_path, storage_path, created_at')
@@ -80,12 +82,14 @@ export async function GET(request: NextRequest) {
     photosByGallery.forEach((photos, galleryId) => {
       countMap.set(galleryId, photos.length);
       // Cover photo is the first one (already sorted by created_at ascending)
-      coverMap.set(galleryId, {
-        id: photos[0].id,
-        webp_path: photos[0].webp_path,
-        thumbnail_path: photos[0].thumbnail_path,
-        storage_path: photos[0].storage_path,
-      });
+      if (photos.length > 0) {
+        coverMap.set(galleryId, {
+          id: photos[0].id,
+          webp_path: photos[0].webp_path,
+          thumbnail_path: photos[0].thumbnail_path,
+          storage_path: photos[0].storage_path,
+        });
+      }
     });
 
     // Combine galleries with photo counts and cover photos

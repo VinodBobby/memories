@@ -156,9 +156,10 @@ export default async function GalleryPage({
   }
 
   // Order photos by created_at ascending (oldest first)
+  // Select only needed columns (exclude metadata JSONB to reduce payload size)
   const { data: photos, error: photosError } = await auth
     .from('photos')
-    .select('*')
+    .select('id, gallery_id, user_id, original_filename, storage_path, webp_path, thumbnail_path, width, height, file_size, mime_type, is_deleted, created_at, updated_at, deleted_at')
     .eq('gallery_id', id)
     .eq('is_deleted', false)
     .order('created_at', { ascending: true });

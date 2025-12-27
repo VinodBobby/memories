@@ -53,13 +53,15 @@ export default function UploadPhotoButton({
 
       const imageServiceUrl =
         process.env.NEXT_PUBLIC_IMAGE_SERVICE_URL || 'http://localhost:8081';
+      const baseUrl = imageServiceUrl.replace(/\/+$/, '');
+      const uploadUrl = `${baseUrl}/api/upload`;
 
       const formData = new FormData();
       formData.append('file', file);
       formData.append('gallery_id', galleryId);
       formData.append('user_id', user.id);
 
-      const response = await fetch(`${imageServiceUrl}/api/upload`, {
+      const response = await fetch(uploadUrl, {
         method: 'POST',
         body: formData,
       });

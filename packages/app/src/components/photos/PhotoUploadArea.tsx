@@ -79,6 +79,8 @@ export default function PhotoUploadArea({ galleryId, onPhotosAdded, onCancel }: 
 
       const imageServiceUrl =
         process.env.NEXT_PUBLIC_IMAGE_SERVICE_URL || 'http://localhost:8081';
+      const baseUrl = imageServiceUrl.replace(/\/+$/, '');
+      const uploadUrl = `${baseUrl}/api/upload`;
 
       // Upload files sequentially
       for (const file of selectedFiles) {
@@ -87,7 +89,7 @@ export default function PhotoUploadArea({ galleryId, onPhotosAdded, onCancel }: 
         formData.append('gallery_id', galleryId);
         formData.append('user_id', user.id);
 
-        const response = await fetch(`${imageServiceUrl}/api/upload`, {
+        const response = await fetch(uploadUrl, {
           method: 'POST',
           body: formData,
         });
@@ -123,7 +125,7 @@ export default function PhotoUploadArea({ galleryId, onPhotosAdded, onCancel }: 
         onDragOver={handleDrag}
         onDrop={handleDrop}
       >
-        <CardContent className="pt-8 pb-8 text-center">
+        <CardContent className="pt-8 pb-8 px-4 sm:px-6 text-center">
           <div className="space-y-4">
             <div className="w-16 h-16 mx-auto bg-primary/20 rounded-full flex items-center justify-center">
               <Upload className="w-8 h-8 text-primary" />
@@ -150,7 +152,7 @@ export default function PhotoUploadArea({ galleryId, onPhotosAdded, onCancel }: 
                 Browse Files
               </Button>
             </label>
-            <p className="text-xs text-muted-foreground">
+            <p className="text-xs text-muted-foreground px-2 break-words">
               Supported formats: JPG, PNG, WebP, GIF, BMP, TIFF, AVIF, HEIF, HEIC, SVG, RAW (CR2, CR3, NEF, ARW, RAF, ORF, RW2, PEF, DNG)
             </p>
           </div>
