@@ -14,6 +14,6 @@ SET search_path TO api, public;
 GRANT SELECT ON api.galleries TO service_role;
 
 -- Photos: SELECT (for reading back inserted records after INSERT)
--- INSERT already granted in migration 008_add_service_role_photo_insert_policy.sql
+-- INSERT already granted in migration 009_add_service_role_photo_insert_policy.sql
 GRANT SELECT ON api.photos TO service_role;
 

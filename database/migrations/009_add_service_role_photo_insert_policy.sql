@@ -1,5 +1,5 @@
 -- Allow image-service (service_role) inserts that bypass user policies
--- This policy works alongside the authenticated user policy from migration 007
+-- This policy works alongside the authenticated user policy from migration 008
 -- Both policies coexist: authenticated users can insert, and service_role can insert
 SET search_path TO api, public;
 
@@ -7,7 +7,7 @@ SET search_path TO api, public;
 DROP POLICY IF EXISTS "Service role can create photos" ON api.photos;
 
 -- Create policy for service_role policy
--- Note: Migration 007 already created "Authenticated users can create photos" policy
+-- Note: Migration 008 already created "Authenticated users can create photos" policy
 --      Both policies will coexist and work together
 CREATE POLICY "Service role can create photos"
   ON api.photos FOR INSERT

@@ -5,7 +5,8 @@
   "scripts": {
     "build": "tsc",
     "start": "PORT=8081 node dist/index.js",
-    "dev": "PORT=8081 tsx watch src/index.ts",
+    "dev": "pnpm --filter @memories/shared build && PORT=8081 nodemon --watch src --ext ts --exec 'ts-node --transpile-only src/index.ts'",
+    "predev": "pnpm --filter @memories/shared build",
     "type-check": "tsc --noEmit",
     "lint": "eslint ."
   },
@@ -30,6 +31,8 @@
     "@typescript-eslint/eslint-plugin": "^8.50.0",
     "@typescript-eslint/parser": "^8.50.0",
     "eslint": "^9.39.2",
+    "nodemon": "^3.1.0",
+    "ts-node": "^10.9.2",
     "tsx": "^4.21.0",
     "typescript": "^5.9.3",
     "typescript-eslint": "^8.50.0"

@@ -4,6 +4,20 @@ import { createAuthServer } from '@/lib/auth/server';
 import { isAdmin } from '@/lib/auth/roles';
 import GalleryView from '@/components/galleries/GalleryView';
 
+function getPhotoUrl(photo: any): string {
+  const imageServiceUrl = process.env.NEXT_PUBLIC_IMAGE_SERVICE_URL || 'http://localhost:8081';
+  const cdnUrl = process.env.NEXT_PUBLIC_CDN_URL;
+  
+  if (cdnUrl && photo.webp_path) {
+    return `${cdnUrl}/processed/${photo.webp_path}`;
+  } else if (photo.webp_path) {
+    return `${imageServiceUrl}/processed/${photo.webp_path}`;
+  } else if (photo.storage_path) {
+    return `${imageServiceUrl}/${photo.storage_path}`;
+  }
+  return '';
+}
+
 async function getGalleryMetadata(id: string, userId: string, userIsAdmin: boolean) {
   const auth = await createAuthServer();
   
@@ -25,6 +39,9 @@ async function getGalleryMetadata(id: string, userId: string, userIsAdmin: boole
   
   // Get cover photo if exists
   let coverImageUrl: string | undefined;
+  let coverImageWidth: number | undefined;
+  let coverImageHeight: number | undefined;
+  
   if (coverPhotoId) {
     const { data: coverPhoto } = await auth
       .from('photos')
@@ -34,16 +51,27 @@ async function getGalleryMetadata(id: string, userId: string, userIsAdmin: boole
       .single();
 
     if (coverPhoto) {
-      const imageServiceUrl = process.env.NEXT_PUBLIC_IMAGE_SERVICE_URL || 'http://localhost:8081';
-      const cdnUrl = process.env.NEXT_PUBLIC_CDN_URL;
-      
-      if (cdnUrl && coverPhoto.webp_path) {
-        coverImageUrl = `${cdnUrl}/processed/${coverPhoto.webp_path}`;
-      } else if (coverPhoto.webp_path) {
-        coverImageUrl = `${imageServiceUrl}/processed/${coverPhoto.webp_path}`;
-      } else if (coverPhoto.storage_path) {
-        coverImageUrl = `${imageServiceUrl}/${coverPhoto.storage_path}`;
-      }
+      coverImageUrl = getPhotoUrl(coverPhoto);
+      coverImageWidth = coverPhoto.width;
+      coverImageHeight = coverPhoto.height;
+    }
+  }
+
+  // If no cover photo, use first photo as fallback
+  if (!coverImageUrl) {
+    const { data: firstPhoto } = await auth
+      .from('photos')
+      .select('*')
+      .eq('gallery_id', id)
+      .eq('is_deleted', false)
+      .order('created_at', { ascending: true })
+      .limit(1)
+      .single();
+
+    if (firstPhoto) {
+      coverImageUrl = getPhotoUrl(firstPhoto);
+      coverImageWidth = firstPhoto.width;
+      coverImageHeight = firstPhoto.height;
     }
   }
 
@@ -57,6 +85,8 @@ async function getGalleryMetadata(id: string, userId: string, userIsAdmin: boole
   return {
     gallery,
     coverImageUrl,
+    coverImageWidth,
+    coverImageHeight,
     photoCount: count || 0,
   };
 }
@@ -87,31 +117,45 @@ export async function generateMetadata({
     };
   }
 
-  const { gallery, coverImageUrl, photoCount } = galleryData;
+  const { gallery, coverImageUrl, coverImageWidth, coverImageHeight, photoCount } = galleryData;
   const title = `${gallery.name} - Memories`;
-  const description = photoCount > 0 
-    ? `${gallery.name} - A media gallery with ${photoCount} ${photoCount === 1 ? 'media' : 'media'}. View and share your memories.`
-    : `${gallery.name} - A media gallery on Memories. View and share your memories.`;
+  
+  // Use gallery description if available, otherwise generate one
+  let description: string;
+  if (gallery.description) {
+    description = gallery.description;
+  } else if (photoCount > 0) {
+    description = `${gallery.name} - A media gallery with ${photoCount} ${photoCount === 1 ? 'item' : 'items'}. View and share your memories.`;
+  } else {
+    description = `${gallery.name} - A media gallery on Memories. View and share your memories.`;
+  }
 
   const baseUrl = process.env.NEXT_PUBLIC_APP_URL || 'http://localhost:8080';
   const galleryUrl = `${baseUrl}/galleries/${id}`;
+  const siteName = 'Memories';
 
-  return {
+  // Prepare image metadata
+  const imageMetadata = coverImageUrl ? {
+    url: coverImageUrl,
+    width: coverImageWidth || 1200,
+    height: coverImageHeight || 630,
+    alt: gallery.name,
+  } : undefined;
+
+  const metadata: Metadata = {
     title,
     description,
+    alternates: {
+      canonical: galleryUrl,
+    },
     openGraph: {
       title,
       description,
       type: 'website',
       url: galleryUrl,
-      images: coverImageUrl ? [
-        {
-          url: coverImageUrl,
-          width: 1200,
-          height: 630,
-          alt: gallery.name,
-        },
-      ] : [],
+      siteName,
+      locale: 'en_US',
+      images: imageMetadata ? [imageMetadata] : [],
     },
     twitter: {
       card: 'summary_large_image',
@@ -120,6 +164,15 @@ export async function generateMetadata({
       images: coverImageUrl ? [coverImageUrl] : [],
     },
   };
+
+  if (imageMetadata) {
+    metadata.other = {
+      'og:image:secure_url': imageMetadata.url,
+      'og:image:type': 'image/webp',
+    };
+  }
+
+  return metadata;
 }
 
 export default async function GalleryPage({

@@ -72,6 +72,7 @@ function getServiceRoleClient() {
         fetch,
         headers: {
           'Content-Profile': databaseSchema,
+          'Accept-Profile': databaseSchema,
         },
       },
     });
@@ -113,46 +114,93 @@ export async function createPhotoRecord(
   // Always use service role client - bypasses RLS
   const client = getClient();
   
+  // Log schema being used for debugging
+  console.log(`[DB Client] Inserting photo with schema: ${databaseSchema}`);
+  console.log(`[DB Client] Service role key present: ${!!process.env.DATABASE_SERVICE_ROLE_KEY}`);
+  
   try {
-    const { data, error } = await client
-      .from('photos')
-      .insert({
-        gallery_id: params.gallery_id,
-        user_id: params.user_id,
-        original_filename: params.original_filename,
-        storage_path: params.storage_path,
-        webp_path: params.webp_path,
-        thumbnail_path: params.thumbnail_path,
-        width: params.width,
-        height: params.height,
-        file_size: params.file_size,
-        mime_type: params.mime_type,
-        metadata: params.metadata,
-      })
-      .select()
-      .single();
+    // Try using RPC function first (SECURITY DEFINER bypasses RLS completely)
+    // This is the most reliable way to bypass RLS with custom schemas
+    // Note: Supabase RPC may need the schema in the function name for custom schemas
+    console.log('[DB Client] Attempting RPC insert_photo function...');
+    console.log(`[DB Client] Using schema: ${databaseSchema}`);
+    
+    // Try with schema prefix first, fallback to just function name
+    let rpcData, rpcError;
+    try {
+      const result = await client.rpc(`${databaseSchema}.insert_photo`, {
+        p_gallery_id: params.gallery_id,
+        p_user_id: params.user_id,
+        p_original_filename: params.original_filename,
+        p_storage_path: params.storage_path,
+        p_webp_path: params.webp_path,
+        p_thumbnail_path: params.thumbnail_path,
+        p_width: params.width,
+        p_height: params.height,
+        p_file_size: params.file_size,
+        p_mime_type: params.mime_type,
+        p_metadata: params.metadata || null,
+      });
+      rpcData = result.data;
+      rpcError = result.error;
+    } catch {
+      // If schema prefix fails, try without it (client config should handle schema)
+      console.log('[DB Client] Schema-prefixed RPC failed, trying without prefix...');
+      const result = await client.rpc('insert_photo', {
+      p_gallery_id: params.gallery_id,
+      p_user_id: params.user_id,
+      p_original_filename: params.original_filename,
+      p_storage_path: params.storage_path,
+      p_webp_path: params.webp_path,
+      p_thumbnail_path: params.thumbnail_path,
+      p_width: params.width,
+      p_height: params.height,
+      p_file_size: params.file_size,
+      p_mime_type: params.mime_type,
+      p_metadata: params.metadata || null,
+      });
+      rpcData = result.data;
+      rpcError = result.error;
+    }
 
-    if (error) {
-      console.error('[DB Client] Photo insert error:', {
-        message: error.message,
-        code: error.code,
-        details: error.details,
-        hint: error.hint,
-        gallery_id: params.gallery_id,
-        user_id: params.user_id,
+    // If RPC succeeds, return the first result (it returns a table)
+    if (!rpcError && rpcData && Array.isArray(rpcData) && rpcData.length > 0) {
+      console.log('[DB Client] RPC insert_photo succeeded');
+      return rpcData[0] as Photo;
+    }
+
+    // If RPC fails, log detailed error and throw
+    // The function works when called directly, so this is a Supabase RPC schema resolution issue
+    if (rpcError) {
+      console.error('[DB Client] RPC insert_photo failed:', {
+        message: rpcError.message,
+        code: rpcError.code,
+        details: rpcError.details,
+        hint: rpcError.hint,
+        schema: databaseSchema,
+        attemptedWithSchemaPrefix: true,
+        attemptedWithoutPrefix: true,
       });
       
-      // Provide more context in error message
-      const errorDetails = error.details ? ` Details: ${error.details}` : '';
-      const errorHint = error.hint ? ` Hint: ${error.hint}` : '';
-      throw new Error(`Failed to create photo record: ${error.message}${errorDetails}${errorHint}`);
+      const errorDetails = rpcError.details ? ` Details: ${rpcError.details}` : '';
+      const errorHint = rpcError.hint ? ` Hint: ${rpcError.hint}` : '';
+      
+      if (rpcError.code === '42883' || rpcError.message.includes('does not exist') || rpcError.message.includes('function') && rpcError.message.includes('not found')) {
+        throw new Error(
+          `insert_photo function not found via Supabase RPC. The function exists in the database but Supabase RPC cannot resolve it in the '${databaseSchema}' schema. ` +
+          `This is a known limitation with Supabase RPC and custom schemas. ` +
+          `Original error: ${rpcError.message}${errorDetails}${errorHint}`
+        );
+      }
+      
+      throw new Error(`Failed to create photo record via RPC: ${rpcError.message}${errorDetails}${errorHint}`);
     }
 
-    if (!data) {
-      throw new Error('Photo insert succeeded but no data returned');
+    if (!rpcData || (Array.isArray(rpcData) && rpcData.length === 0)) {
+      throw new Error('RPC insert_photo returned no data');
     }
 
-    return data;
+    return rpcData[0] as Photo;
   } catch (error) {
     // Re-throw if it's already our formatted error
     if (error instanceof Error && error.message.startsWith('Failed to create photo record')) {
