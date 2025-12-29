@@ -56,16 +56,17 @@ export async function PUT(
     }
 
     // Update gallery with cover_photo_id
-    // Note: This assumes cover_photo_id column exists. If not, we'll need a migration.
     const { error: updateError } = await auth
       .from('galleries')
       .update({ cover_photo_id })
       .eq('id', id);
 
     if (updateError) {
-      // If column doesn't exist, we can store it in metadata or skip for now
-      console.warn('Could not update cover_photo_id:', updateError);
-      // For now, we'll just return success - the cover selection will work client-side
+      console.error('Failed to update cover_photo_id:', updateError);
+      return NextResponse.json(
+        { error: `Failed to update cover photo: ${updateError.message}` },
+        { status: 500 }
+      );
     }
 
     return NextResponse.json({ success: true, cover_photo_id });
