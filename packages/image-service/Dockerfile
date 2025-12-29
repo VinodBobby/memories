@@ -23,12 +23,24 @@ COPY packages/shared/src ./packages/shared/src
 COPY packages/image-service/package.json packages/image-service/tsconfig.json ./packages/image-service/
 COPY packages/image-service/src ./packages/image-service/src
 
+# Verify source files are present
+RUN test -f /app/packages/image-service/src/index.ts || (echo "ERROR: Source file index.ts not found" && exit 1)
+
 # Install dependencies
 RUN pnpm install --frozen-lockfile
 
 # Build shared package first, then image-service
-RUN pnpm --filter shared build
-RUN pnpm --filter image-service build
+# Verify each build step succeeds and output exists
+RUN echo "Building shared package..." && \
+    pnpm --filter shared build && \
+    test -f /app/packages/shared/dist/index.js || (echo "ERROR: shared/dist/index.js not found after build" && ls -la /app/packages/shared/ && exit 1) && \
+    echo "✅ Shared package built successfully"
+
+RUN echo "Building image-service package..." && \
+    pnpm --filter image-service build && \
+    test -f /app/packages/image-service/dist/index.js || (echo "ERROR: image-service/dist/index.js not found after build" && ls -la /app/packages/image-service/ && exit 1) && \
+    echo "✅ Image-service package built successfully" && \
+    ls -la /app/packages/image-service/dist/
 
 EXPOSE 8081
 
