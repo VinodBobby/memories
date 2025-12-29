@@ -134,9 +134,49 @@ export async function generateMetadata({
   const galleryUrl = `${baseUrl}/galleries/${id}`;
   const siteName = 'Memories';
 
+  // Ensure image URL is absolute, HTTPS, and publicly accessible
+  // Social media crawlers require absolute HTTPS URLs (no localhost, no HTTP)
+  let absoluteImageUrl: string | undefined;
+  if (coverImageUrl) {
+    try {
+      const url = new URL(coverImageUrl);
+      // Skip localhost URLs - social media crawlers can't access them
+      if (url.hostname === 'localhost' || url.hostname === '127.0.0.1') {
+        absoluteImageUrl = undefined;
+      } else {
+        // Convert HTTP to HTTPS for production (social media requires HTTPS)
+        if (url.protocol === 'http:' && !url.hostname.includes('localhost')) {
+          url.protocol = 'https:';
+        }
+        absoluteImageUrl = url.href;
+      }
+    } catch {
+      // If coverImageUrl is relative, make it absolute
+      // Prefer CDN URL for public access, fallback to image service URL
+      const cdnUrl = process.env.NEXT_PUBLIC_CDN_URL;
+      const imageServiceUrl = process.env.NEXT_PUBLIC_IMAGE_SERVICE_URL || 'http://localhost:8081';
+      const baseImageUrl = cdnUrl || imageServiceUrl;
+      
+      // Only use if not localhost
+      if (baseImageUrl && !baseImageUrl.includes('localhost')) {
+        const fullUrl = `${baseImageUrl}${coverImageUrl.startsWith('/') ? '' : '/'}${coverImageUrl}`;
+        try {
+          const url = new URL(fullUrl);
+          // Convert HTTP to HTTPS
+          if (url.protocol === 'http:') {
+            url.protocol = 'https:';
+          }
+          absoluteImageUrl = url.href;
+        } catch {
+          absoluteImageUrl = undefined;
+        }
+      }
+    }
+  }
+
   // Prepare image metadata
-  const imageMetadata = coverImageUrl ? {
-    url: coverImageUrl,
+  const imageMetadata = absoluteImageUrl ? {
+    url: absoluteImageUrl,
     width: coverImageWidth || 1200,
     height: coverImageHeight || 630,
     alt: gallery.name,
@@ -161,7 +201,7 @@ export async function generateMetadata({
       card: 'summary_large_image',
       title,
       description,
-      images: coverImageUrl ? [coverImageUrl] : [],
+      images: absoluteImageUrl ? [absoluteImageUrl] : [],
     },
   };
 
