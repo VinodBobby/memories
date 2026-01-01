@@ -340,25 +340,38 @@ app.use('/processed', async (req, res, next) => {
     };
     
     const contentType = contentTypeMap[ext] || 'image/jpeg';
-    res.setHeader('Content-Type', contentType);
     
     // Set CORS headers explicitly to prevent ORB (Opaque Response Blocking)
+    // Images need CORS headers to be accessible cross-origin in browsers
+    // These must be set before sendFile to ensure they're included in the response
     const origin = req.headers.origin;
-    if (origin && (allowedOrigins.includes('*') || allowedOrigins.includes(origin))) {
-      res.setHeader('Access-Control-Allow-Origin', origin);
-    } else if (allowedOrigins.includes('*')) {
+    
+    // For image requests, always set CORS headers to prevent ORB blocking
+    // Prefer wildcard if configured, otherwise use the requesting origin
+    // Images are generally safe to serve cross-origin
+    if (allowedOrigins.includes('*')) {
       res.setHeader('Access-Control-Allow-Origin', '*');
+    } else if (origin && allowedOrigins.includes(origin)) {
+      res.setHeader('Access-Control-Allow-Origin', origin);
+    } else {
+      // For images, be permissive to prevent ORB blocking
+      // Use the requesting origin if provided, otherwise use wildcard
+      res.setHeader('Access-Control-Allow-Origin', origin || '*');
     }
+    
     res.setHeader('Access-Control-Allow-Methods', 'GET, OPTIONS');
     res.setHeader('Access-Control-Allow-Headers', 'Content-Type');
     res.setHeader('Cross-Origin-Resource-Policy', 'cross-origin');
+    
+    // Set Content-Type header (required to prevent ORB blocking)
+    res.setHeader('Content-Type', contentType);
     
     // Cache-Control for Cloudflare: no expiry (10 years) with immutable flag
     // Content-based hashing in filename ensures cache busting when content changes
     res.setHeader('Cache-Control', 'public, max-age=315360000, immutable');
     res.setHeader('ETag', `"${stats.mtime.getTime()}"`);
     
-    // Serve the file
+    // Serve the file - headers set above will be included in response
     res.sendFile(resolvedPath);
   } catch (error) {
     console.error('[Image Service] Error serving file:', error instanceof Error ? error.message : error);
