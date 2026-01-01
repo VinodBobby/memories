@@ -13,7 +13,8 @@ interface PhotoGridProps {
   photos: Photo[];
   galleryId?: string;
   coverPhotoId?: string | null;
-  userId?: string; // Gallery owner user_id
+  currentUserId?: string; // Current viewer user id
+  galleryOwnerId?: string; // Gallery owner user id
   userRole?: string | null; // Current user's role
   onPhotoDeleted?: () => void;
 }
@@ -25,7 +26,15 @@ interface PhotoWithSrc extends Photo {
   isCover?: boolean;
 }
 
-export default function PhotoGrid({ photos, galleryId, coverPhotoId, userId, userRole, onPhotoDeleted }: PhotoGridProps) {
+export default function PhotoGrid({
+  photos,
+  galleryId,
+  coverPhotoId,
+  currentUserId,
+  galleryOwnerId,
+  userRole,
+  onPhotoDeleted,
+}: PhotoGridProps) {
   const [lightboxPhoto, setLightboxPhoto] = useState<{ photoId: string; autoplay: boolean } | null>(null);
   const [deletingPhotoId, setDeletingPhotoId] = useState<string | null>(null);
   const [deleteModal, setDeleteModal] = useState<{ isOpen: boolean; photo: PhotoWithSrc | null }>({
@@ -134,17 +143,16 @@ export default function PhotoGrid({ photos, galleryId, coverPhotoId, userId, use
   };
 
   // Check if user can delete photo (creator or admin)
-  // userId is the gallery owner, photo.user_id is the photo creator
-  // Both can delete, or admin can delete any
+  // Current user can delete their own photo; gallery owner can delete any photo in their gallery; admin can delete any
   const canDeletePhoto = (photo: Photo) => {
-    if (!userId) return false;
+    if (!currentUserId) return false;
     
-    // User is creator of photo or gallery owner (both can delete)
-    const isCreator = photo.user_id === userId;
+    const isPhotoCreator = photo.user_id === currentUserId;
+    const isGalleryOwner = !!galleryOwnerId && currentUserId === galleryOwnerId;
     // User is admin (can delete any photo)
     const isAdmin = userRole === 'admin';
     
-    return isCreator || isAdmin;
+    return isPhotoCreator || isGalleryOwner || isAdmin;
   };
 
   const currentLightboxPhoto = lightboxPhoto

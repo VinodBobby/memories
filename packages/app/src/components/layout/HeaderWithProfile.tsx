@@ -19,9 +19,15 @@ interface HeaderWithProfileProps {
   title?: string
   showBackButton?: boolean
   onBackClick?: () => void
+  showUserMenu?: boolean
 }
 
-export default function HeaderWithProfile({ title, showBackButton = false, onBackClick }: HeaderWithProfileProps) {
+export default function HeaderWithProfile({
+  title,
+  showBackButton = false,
+  onBackClick,
+  showUserMenu = true,
+}: HeaderWithProfileProps) {
   const router = useRouter()
   const auth = useAuth()
   const [isOpen, setIsOpen] = useState(false)
@@ -97,57 +103,59 @@ export default function HeaderWithProfile({ title, showBackButton = false, onBac
 
         <div className="flex items-center gap-2">
           <ThemeToggle />
-          <DropdownMenu open={isOpen} onOpenChange={setIsOpen}>
-          <DropdownMenuTrigger asChild>
-            <Button variant="ghost" size="icon" className="rounded-full w-9 h-9 flex-shrink-0">
-              <Avatar className="w-9 h-9 flex-shrink-0">
-                <AvatarImage src={user?.avatarUrl} alt="User" />
-                <AvatarFallback className="bg-gradient-to-r from-blue-600 to-teal-500 text-white font-semibold text-sm">
-                  {displayInitials}
-                </AvatarFallback>
-              </Avatar>
-            </Button>
-          </DropdownMenuTrigger>
-          <DropdownMenuContent align="end" className="w-56" side="bottom">
-            <div className="flex items-center gap-3 p-3">
-              <Avatar className="w-10 h-10 flex-shrink-0">
-                <AvatarImage src={user?.avatarUrl} alt="User" />
-                <AvatarFallback className="bg-gradient-to-r from-blue-600 to-teal-500 text-white font-semibold">
-                  {displayInitials}
-                </AvatarFallback>
-              </Avatar>
-              <div className="flex flex-col gap-1 min-w-0 flex-1">
-                <p className="text-sm font-semibold text-foreground truncate">
-                  {isLoading ? (
-                    <span className="inline-block w-20 h-4 bg-muted rounded animate-pulse" />
-                  ) : (
-                    user?.name || "User"
-                  )}
-                </p>
-                <p className="text-xs text-muted-foreground truncate">
-                  {isLoading ? (
-                    <span className="inline-block w-32 h-3 bg-muted rounded animate-pulse" />
-                  ) : (
-                    user?.email || ""
-                  )}
-                </p>
-              </div>
-            </div>
-            <DropdownMenuSeparator />
-            <DropdownMenuItem onClick={() => setIsOpen(false)} className="cursor-pointer">
-              <Settings className="w-4 h-4 mr-2" />
-              <span>Settings</span>
-            </DropdownMenuItem>
-            <DropdownMenuSeparator />
-            <DropdownMenuItem
-              onClick={handleLogout}
-              className="cursor-pointer text-destructive hover:bg-destructive/10"
-            >
-              <LogOut className="w-4 h-4 mr-2" />
-              <span>Logout</span>
-            </DropdownMenuItem>
-          </DropdownMenuContent>
-        </DropdownMenu>
+          {showUserMenu && (
+            <DropdownMenu open={isOpen} onOpenChange={setIsOpen}>
+              <DropdownMenuTrigger asChild>
+                <Button variant="ghost" size="icon" className="rounded-full w-9 h-9 flex-shrink-0">
+                  <Avatar className="w-9 h-9 flex-shrink-0">
+                    <AvatarImage src={user?.avatarUrl} alt="User" />
+                    <AvatarFallback className="bg-gradient-to-r from-blue-600 to-teal-500 text-white font-semibold text-sm">
+                      {displayInitials}
+                    </AvatarFallback>
+                  </Avatar>
+                </Button>
+              </DropdownMenuTrigger>
+              <DropdownMenuContent align="end" className="w-56" side="bottom">
+                <div className="flex items-center gap-3 p-3">
+                  <Avatar className="w-10 h-10 flex-shrink-0">
+                    <AvatarImage src={user?.avatarUrl} alt="User" />
+                    <AvatarFallback className="bg-gradient-to-r from-blue-600 to-teal-500 text-white font-semibold">
+                      {displayInitials}
+                    </AvatarFallback>
+                  </Avatar>
+                  <div className="flex flex-col gap-1 min-w-0 flex-1">
+                    <p className="text-sm font-semibold text-foreground truncate">
+                      {isLoading ? (
+                        <span className="inline-block w-20 h-4 bg-muted rounded animate-pulse" />
+                      ) : (
+                        user?.name || "User"
+                      )}
+                    </p>
+                    <p className="text-xs text-muted-foreground truncate">
+                      {isLoading ? (
+                        <span className="inline-block w-32 h-3 bg-muted rounded animate-pulse" />
+                      ) : (
+                        user?.email || ""
+                      )}
+                    </p>
+                  </div>
+                </div>
+                <DropdownMenuSeparator />
+                <DropdownMenuItem onClick={() => setIsOpen(false)} className="cursor-pointer">
+                  <Settings className="w-4 h-4 mr-2" />
+                  <span>Settings</span>
+                </DropdownMenuItem>
+                <DropdownMenuSeparator />
+                <DropdownMenuItem
+                  onClick={handleLogout}
+                  className="cursor-pointer text-destructive hover:bg-destructive/10"
+                >
+                  <LogOut className="w-4 h-4 mr-2" />
+                  <span>Logout</span>
+                </DropdownMenuItem>
+              </DropdownMenuContent>
+            </DropdownMenu>
+          )}
         </div>
       </div>
     </header>

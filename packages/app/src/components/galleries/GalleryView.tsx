@@ -17,7 +17,7 @@ import { getLocalStorageWithExpiry } from "@/lib/utils"
 interface GalleryViewProps {
   gallery: Gallery
   photos: Photo[]
-  userId: string
+  userId?: string
   initialCoverPhotoId?: string | null
 }
 
@@ -41,16 +41,18 @@ export default function GalleryView({ gallery, photos: initialPhotos, userId, in
     const role = getLocalStorageWithExpiry("user_role")
     setUserRole(role)
 
-    fetch("/api/users/roles")
-      .then((res) => res.json())
-      .then((data) => {
-        if (data.role) {
-          setUserRole(data.role)
-        }
-      })
-      .catch(() => {
-        // Silently fail
-      })
+    if (userId) {
+      fetch("/api/users/roles")
+        .then((res) => res.json())
+        .then((data) => {
+          if (data.role) {
+            setUserRole(data.role)
+          }
+        })
+        .catch(() => {
+          // Silently fail
+        })
+    }
   }, [])
 
   const imageServiceUrl = process.env.NEXT_PUBLIC_IMAGE_SERVICE_URL || "http://localhost:8081"
@@ -134,6 +136,7 @@ export default function GalleryView({ gallery, photos: initialPhotos, userId, in
   }
 
   const canDeleteGallery = gallery.user_id === userId || userRole === "admin"
+  const canEditGallery = canDeleteGallery
 
   const photosWithCover = photos.map((photo) => ({
     ...photo,
@@ -143,7 +146,12 @@ export default function GalleryView({ gallery, photos: initialPhotos, userId, in
 
   return (
     <div className="min-h-screen bg-background">
-      <HeaderWithProfile title={gallery.name} showBackButton={true} onBackClick={() => router.push("/galleries")} />
+      <HeaderWithProfile
+        title={gallery.name}
+        showBackButton={true}
+        onBackClick={() => router.push(userId ? "/galleries" : "/")}
+        showUserMenu={!!userId}
+      />
 
       <main className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-12">
         {/* Cover photo section */}
@@ -167,7 +175,7 @@ export default function GalleryView({ gallery, photos: initialPhotos, userId, in
                 <Share2 className="w-4 h-4 mr-2" />
                 <span className="hidden sm:inline">Share</span>
               </Button>
-              {photos.length > 0 && (
+              {canEditGallery && photos.length > 0 && (
                 <Button
                   onClick={() => setShowCoverSelector(true)}
                   variant="outline"
@@ -212,14 +220,14 @@ export default function GalleryView({ gallery, photos: initialPhotos, userId, in
         <div className="mb-8">
           <div className="flex items-center justify-between mb-6">
             <h2 className="text-2xl font-semibold text-foreground">Media ({photos.length})</h2>
-            <Button
-              onClick={() => setShowUploadArea(!showUploadArea)}
-            >
-              {showUploadArea ? "Cancel Upload" : "Upload Media"}
-            </Button>
+            {canEditGallery && (
+              <Button onClick={() => setShowUploadArea(!showUploadArea)}>
+                {showUploadArea ? "Cancel Upload" : "Upload Media"}
+              </Button>
+            )}
           </div>
 
-          {showUploadArea && (
+          {canEditGallery && showUploadArea && (
             <div className="mb-6">
               <PhotoUploadArea
                 galleryId={gallery.id}
@@ -233,14 +241,15 @@ export default function GalleryView({ gallery, photos: initialPhotos, userId, in
             photos={photos}
             galleryId={gallery.id}
             coverPhotoId={coverPhotoId}
-            userId={gallery.user_id}
+            currentUserId={userId}
+            galleryOwnerId={gallery.user_id}
             userRole={userRole}
             onPhotoDeleted={handlePhotoDeleted}
           />
         </div>
       </main>
 
-      {showCoverSelector && (
+      {canEditGallery && showCoverSelector && (
         <CoverPhotoSelector
           photos={photosWithCover}
           onSelectCover={handleSelectCover}

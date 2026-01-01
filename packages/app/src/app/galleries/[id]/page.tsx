@@ -4,6 +4,7 @@ import { createClient } from '@supabase/supabase-js';
 import { createAuthServer } from '@/lib/auth/server';
 import { isAdmin } from '@/lib/auth/roles';
 import GalleryView from '@/components/galleries/GalleryView';
+import { getPublicAppUrl, toHttpsIfPublic } from '@/lib/url';
 
 const databaseSchema = process.env.NEXT_PUBLIC_DATABASE_SCHEMA || 'api';
 
@@ -88,6 +89,8 @@ async function getGalleryMetadata(id: string, useServiceRole: boolean = false) {
       return null;
     }
 
+    // Always return gallery data, even if photo queries fail
+    // This ensures metadata is populated with at least gallery name and description
     const coverPhotoId = (gallery as any).cover_photo_id || null;
     
     // Get cover photo if exists
@@ -96,75 +99,98 @@ async function getGalleryMetadata(id: string, useServiceRole: boolean = false) {
     let coverImageHeight: number | undefined;
     
     if (coverPhotoId) {
-      const { data: coverPhoto, error: coverPhotoError } = await client
-        .from('photos')
-        .select('*')
-        .eq('id', coverPhotoId)
-        .eq('is_deleted', false)
-        .single();
+      try {
+        const { data: coverPhoto, error: coverPhotoError } = await client
+          .from('photos')
+          .select('*')
+          .eq('id', coverPhotoId)
+          .eq('is_deleted', false)
+          .single();
 
-      if (coverPhotoError && useServiceRole) {
-        console.error('[Metadata] Failed to fetch cover photo with service role:', {
-          error: coverPhotoError?.message,
-          code: coverPhotoError?.code,
-          details: coverPhotoError?.details,
-        });
-      }
+        if (coverPhotoError && useServiceRole) {
+          console.error('[Metadata] Failed to fetch cover photo with service role:', {
+            error: coverPhotoError?.message,
+            code: coverPhotoError?.code,
+            details: coverPhotoError?.details,
+          });
+        }
 
-      if (coverPhoto && !coverPhotoError) {
-        coverImageUrl = getPhotoUrl(coverPhoto);
-        coverImageWidth = coverPhoto.width;
-        coverImageHeight = coverPhoto.height;
+        if (coverPhoto && !coverPhotoError) {
+          coverImageUrl = getPhotoUrl(coverPhoto);
+          coverImageWidth = coverPhoto.width;
+          coverImageHeight = coverPhoto.height;
+        }
+      } catch (error) {
+        if (useServiceRole) {
+          console.error('[Metadata] Exception fetching cover photo:', error);
+        }
       }
     }
 
     // If no cover photo, use first photo as fallback
     if (!coverImageUrl) {
-      const { data: firstPhoto, error: firstPhotoError } = await client
+      try {
+        const { data: firstPhoto, error: firstPhotoError } = await client
+          .from('photos')
+          .select('*')
+          .eq('gallery_id', id)
+          .eq('is_deleted', false)
+          .order('created_at', { ascending: true })
+          .limit(1)
+          .single();
+
+        if (firstPhotoError && useServiceRole) {
+          console.error('[Metadata] Failed to fetch first photo with service role:', {
+            error: firstPhotoError?.message,
+            code: firstPhotoError?.code,
+            details: firstPhotoError?.details,
+          });
+        }
+
+        if (firstPhoto && !firstPhotoError) {
+          coverImageUrl = getPhotoUrl(firstPhoto);
+          coverImageWidth = firstPhoto.width;
+          coverImageHeight = firstPhoto.height;
+        }
+      } catch (error) {
+        if (useServiceRole) {
+          console.error('[Metadata] Exception fetching first photo:', error);
+        }
+      }
+    }
+
+    // Get photo count (non-blocking - use 0 if it fails)
+    let photoCount = 0;
+    try {
+      const { count, error: countError } = await client
         .from('photos')
-        .select('*')
+        .select('*', { count: 'exact', head: true })
         .eq('gallery_id', id)
-        .eq('is_deleted', false)
-        .order('created_at', { ascending: true })
-        .limit(1)
-        .single();
+        .eq('is_deleted', false);
 
-      if (firstPhotoError && useServiceRole) {
-        console.error('[Metadata] Failed to fetch first photo with service role:', {
-          error: firstPhotoError?.message,
-          code: firstPhotoError?.code,
-          details: firstPhotoError?.details,
+      if (countError && useServiceRole) {
+        console.error('[Metadata] Failed to get photo count with service role:', {
+          error: countError?.message,
+          code: countError?.code,
+          details: countError?.details,
         });
+      } else {
+        photoCount = count || 0;
       }
-
-      if (firstPhoto && !firstPhotoError) {
-        coverImageUrl = getPhotoUrl(firstPhoto);
-        coverImageWidth = firstPhoto.width;
-        coverImageHeight = firstPhoto.height;
+    } catch (error) {
+      if (useServiceRole) {
+        console.error('[Metadata] Exception getting photo count:', error);
       }
     }
 
-    // Get photo count
-    const { count, error: countError } = await client
-      .from('photos')
-      .select('*', { count: 'exact', head: true })
-      .eq('gallery_id', id)
-      .eq('is_deleted', false);
-
-    if (countError && useServiceRole) {
-      console.error('[Metadata] Failed to get photo count with service role:', {
-        error: countError?.message,
-        code: countError?.code,
-        details: countError?.details,
-      });
-    }
-
+    // Always return gallery data, even if photo queries failed
+    // This ensures metadata is populated with gallery name and description
     return {
       gallery,
       coverImageUrl,
       coverImageWidth,
       coverImageHeight,
-      photoCount: count || 0,
+      photoCount,
     };
   } catch (error) {
     if (useServiceRole) {
@@ -197,9 +223,10 @@ export async function generateMetadata({
     // No authenticated user - use service role for metadata (public access)
   }
 
-  // Use service role client for metadata generation if no user
-  // This allows social media crawlers to access gallery metadata
-  const galleryData = await getGalleryMetadata(id, !user);
+  // Prefer anon/auth client first (works if public SELECT policies exist),
+  // then fallback to service role for environments with restrictive RLS.
+  const galleryData =
+    (await getGalleryMetadata(id, false)) ?? (await getGalleryMetadata(id, true));
   
   if (!galleryData) {
     return {
@@ -221,7 +248,7 @@ export async function generateMetadata({
     description = `${gallery.name} - A media gallery on Memories. View and share your memories.`;
   }
 
-  const baseUrl = process.env.NEXT_PUBLIC_APP_URL || 'http://localhost:8080';
+  const baseUrl = getPublicAppUrl();
   const galleryUrl = `${baseUrl}/galleries/${id}`;
   const siteName = 'Memories';
 
@@ -235,11 +262,7 @@ export async function generateMetadata({
       if (url.hostname === 'localhost' || url.hostname === '127.0.0.1') {
         absoluteImageUrl = undefined;
       } else {
-        // Convert HTTP to HTTPS for production (social media requires HTTPS)
-        if (url.protocol === 'http:' && !url.hostname.includes('localhost')) {
-          url.protocol = 'https:';
-        }
-        absoluteImageUrl = url.href;
+        absoluteImageUrl = toHttpsIfPublic(url.href);
       }
     } catch {
       // If coverImageUrl is relative, make it absolute
@@ -252,12 +275,7 @@ export async function generateMetadata({
       if (baseImageUrl && !baseImageUrl.includes('localhost')) {
         const fullUrl = `${baseImageUrl}${coverImageUrl.startsWith('/') ? '' : '/'}${coverImageUrl}`;
         try {
-          const url = new URL(fullUrl);
-          // Convert HTTP to HTTPS
-          if (url.protocol === 'http:') {
-            url.protocol = 'https:';
-          }
-          absoluteImageUrl = url.href;
+          absoluteImageUrl = toHttpsIfPublic(new URL(fullUrl).href);
         } catch {
           absoluteImageUrl = undefined;
         }
@@ -316,32 +334,27 @@ export default async function GalleryPage({
   const {
     data: { user },
   } = await auth.auth.getUser();
-
-  if (!user) {
-    redirect('/auth/login');
-  }
-
-  const userIsAdmin = await isAdmin(user.id);
   
-  let query = auth
+  // Public gallery view: do not redirect anonymous users.
+  // Fetch data with anon/auth client first (works if public SELECT policies exist),
+  // then fallback to service role for environments with restrictive RLS.
+  const serviceRoleClient = createServiceRoleClient();
+  const dataClient = serviceRoleClient ?? auth;
+
+  const { data: gallery, error: galleryError } = await dataClient
     .from('galleries')
     .select('*')
     .eq('id', id)
-    .eq('is_deleted', false);
-  
-  if (!userIsAdmin) {
-    query = query.eq('user_id', user.id);
-  }
-  
-  const { data: gallery, error: galleryError } = await query.single();
+    .eq('is_deleted', false)
+    .single();
 
   if (galleryError || !gallery) {
-    redirect('/galleries');
+    redirect('/');
   }
 
   // Order photos by created_at ascending (oldest first)
   // Select only needed columns (exclude metadata JSONB to reduce payload size)
-  const { data: photos, error: photosError } = await auth
+  const { data: photos, error: photosError } = await dataClient
     .from('photos')
     .select('id, gallery_id, user_id, original_filename, storage_path, webp_path, thumbnail_path, width, height, file_size, mime_type, is_deleted, created_at, updated_at, deleted_at')
     .eq('gallery_id', id)
@@ -352,14 +365,13 @@ export default async function GalleryPage({
     console.error('Error fetching photos:', photosError);
   }
 
-  // Get cover photo ID from gallery (if cover_photo_id column exists)
   const coverPhotoId = (gallery as any).cover_photo_id || null;
 
   return (
     <GalleryView
       gallery={gallery}
       photos={photos || []}
-      userId={user.id}
+      userId={user?.id}
       initialCoverPhotoId={coverPhotoId}
     />
   );

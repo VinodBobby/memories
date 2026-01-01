@@ -5,6 +5,7 @@ import './globals.css';
 import SessionVisitLogger from '@/components/analytics/SessionVisitLogger';
 import { ThemeProvider } from '@/components/theme/ThemeProvider';
 import { ThemeScript } from '@/components/theme/theme-script';
+import { getPublicAppUrl } from '@/lib/url';
 
 const inter = Inter({
   subsets: ['latin'],
@@ -14,6 +15,7 @@ const inter = Inter({
 });
 
 export const metadata: Metadata = {
+  metadataBase: new URL(getPublicAppUrl()),
   title: 'Memories - Media Gallery',
   description: 'Your personal media gallery platform',
 };
