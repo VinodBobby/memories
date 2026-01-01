@@ -102,6 +102,29 @@ Then rebuild:
 pnpm --filter image-service rebuild sharp
 ```
 
+### Intermittent 404s for Processed Images (`/processed/*`)
+
+**Symptoms:**
+- Some images load, others return `404 Not Found`
+- The missing files exist in the `processed` directory on disk
+- Browser devtools sometimes shows `200 OK (from disk cache)` for “working” images
+
+**Cause (most common):**
+Your hostname is routing to **multiple image-service instances** (often multiple `cloudflared` connectors or multiple hosts) and those instances **do not share the same `PROCESSED_DIR` storage**.
+
+**Confirm (no cache):**
+
+```bash
+curl -I -H 'Cache-Control: no-cache' 'https://your-image-host/processed/<file>.webp'
+```
+
+Check the `X-Image-Service-Instance` response header:
+- If a `200` and a `404` show **different** `X-Image-Service-Instance` values, requests are hitting different origins.
+
+**Fix:**
+- Run a **single** image-service origin for that hostname, or
+- Put `PROCESSED_DIR` (and uploads) on **shared persistent storage** that all instances mount
+
 ## Getting Help
 
 1. Check the logs for detailed error messages

@@ -85,14 +85,14 @@ NEXT_PUBLIC_DATABASE_ANON_KEY
 ```
 NEXT_PUBLIC_IMAGE_SERVICE_URL
 ```
-- **Value**: Your image service URL (e.g., `https://images.yourdomain.com` or `https://xxxxx.cloudflare.com`)
+- **Value**: The hostname that serves your image service (must handle `POST /api/upload` and `GET /processed/*`), e.g. `https://images.yourdomain.com` or `https://memories-api.yourdomain.com`
 - **Environment**: Production, Preview, Development
 
 #### Optional: CDN Configuration
 ```
 NEXT_PUBLIC_CDN_URL
 ```
-- **Value**: Your CDN URL (e.g., `https://cdn.yourdomain.com`)
+- **Value**: The hostname used for serving processed images (often the same as `NEXT_PUBLIC_IMAGE_SERVICE_URL` when using Cloudflare caching on `/processed/*`)
 - **Environment**: Production, Preview (optional)
 
 ### 3.2 Environment Variable Format
@@ -108,6 +108,7 @@ For each variable:
 - Variables prefixed with `NEXT_PUBLIC_` are exposed to the browser
 - Never add `DATABASE_SERVICE_ROLE_KEY` as a `NEXT_PUBLIC_` variable
 - The image service runs separately and has its own environment variables
+ - Updating Vercel environment variables requires a **new deployment** for the changes to take effect
 
 ## Step 4: Database Setup
 

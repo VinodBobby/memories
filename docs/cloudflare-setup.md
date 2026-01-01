@@ -43,6 +43,7 @@ tunnel: <tunnel-id>
 credentials-file: /path/to/credentials.json
 
 ingress:
+  # Hostname that will serve the image service (can be a dedicated subdomain or your chosen API hostname)
   - hostname: images.yourdomain.com
     service: http://localhost:8081
   - service: http_status:404
@@ -71,7 +72,7 @@ In Cloudflare dashboard:
 
 The image service automatically sets `Cache-Control: public, max-age=315360000, immutable` headers for processed images. Cloudflare will respect these headers and cache images indefinitely.
 
-**Optional: Cloudflare Page Rules** (for additional control):
+**Optional: Cloudflare Page Rules / Cache Rules** (for additional control):
 1. Go to Rules → Page Rules
 2. Create rule for `images.yourdomain.com/processed/*`
 3. Settings:
@@ -179,6 +180,35 @@ NEXT_PUBLIC_CDN_URL=https://images.yourdomain.com
 - **CDN_URL**: Used for serving static images (WebP, thumbnails) with CDN caching enabled
 
 If `CDN_URL` is not set, the app falls back to `IMAGE_SERVICE_URL` for serving images.
+
+## Single-Host Setup (Image Service Hosted at “API Hostname”)
+
+If your image service is hosted at a hostname like `memories-api.yourdomain.com` (and Cloudflare is caching `/processed/*` on that same hostname), set both variables to that hostname:
+
+```env
+NEXT_PUBLIC_IMAGE_SERVICE_URL=https://memories-api.yourdomain.com
+NEXT_PUBLIC_CDN_URL=https://memories-api.yourdomain.com
+```
+
+**Critical requirement**: the hostname must route:
+- `GET /processed/*` → image-service (port `8081`)
+- `POST /api/upload` → image-service (port `8081`)
+
+## Intermittent 404s: Multiple Connectors / Multiple Origins
+
+If some processed images return `200` but others return `404` (and the files exist on disk), the common cause is **multiple image-service instances behind one hostname without shared storage**.
+
+To diagnose, the image-service returns `X-Image-Service-Instance` (derived from `INSTANCE_ID` or container `HOSTNAME`).
+
+Check a missing image without cache:
+
+```bash
+curl -I -H 'Cache-Control: no-cache' 'https://your-image-host/processed/<file>.webp'
+```
+
+Interpretation:
+- Different `X-Image-Service-Instance` between a `200` and `404` indicates requests are hitting different origins.
+- Fix by running a **single origin** or ensuring `PROCESSED_DIR` is on **shared persistent storage** for all instances.
 
 ## Cache-Busting Strategy
 

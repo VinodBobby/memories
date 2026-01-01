@@ -87,11 +87,17 @@ const response = await fetch(`${imageServiceUrl}/api/upload`, {
 
 ### Scenario 1: Same Domain (Recommended)
 
-Both URLs point to the same Cloudflare Tunnel endpoint:
+Both URLs point to the same hostname that fronts the image service (often via Cloudflare Tunnel), and Cloudflare caches `/processed/*`:
 
 ```env
 NEXT_PUBLIC_IMAGE_SERVICE_URL=https://images.yourdomain.com
 NEXT_PUBLIC_CDN_URL=https://images.yourdomain.com
+```
+
+**Also valid** (single-host setup):
+```env
+NEXT_PUBLIC_IMAGE_SERVICE_URL=https://memories-api.yourdomain.com
+NEXT_PUBLIC_CDN_URL=https://memories-api.yourdomain.com
 ```
 
 **Benefits**:
@@ -103,6 +109,9 @@ NEXT_PUBLIC_CDN_URL=https://images.yourdomain.com
 **How it works**:
 - Uploads go to: `https://images.yourdomain.com/api/upload` (no caching)
 - Images served from: `https://images.yourdomain.com/processed/...` (with CDN caching)
+
+**Critical requirement**:
+- Whatever hostname you set here **must route `/processed/*` and `/api/upload` to the image-service**. If the hostname points to a different backend (e.g., your Next.js app), images will 404.
 
 ### Scenario 2: Separate CDN Domain
 
@@ -198,5 +207,21 @@ The image service automatically sets optimal caching headers:
 | **Fallback** | N/A | Falls back to Image Service URL |
 
 **Key Takeaway**: They can be the same URL, but serve different purposes. The CDN URL is specifically for optimized image delivery with caching, while the Image Service URL handles all API operations.
+
+## Debugging Intermittent 404s (Multi-Instance Origin)
+
+If some `/processed/*` requests are `200` while others are `404` and the files exist on disk, the common cause is **multiple image-service instances not sharing the same `PROCESSED_DIR` volume** (often due to multiple `cloudflared` connectors or multiple hosts behind one hostname).
+
+The image-service includes an `X-Image-Service-Instance` response header (derived from `INSTANCE_ID` or container `HOSTNAME`) to help confirm this.
+
+Check a failing image without cache:
+
+```bash
+curl -I -H 'Cache-Control: no-cache' 'https://your-image-host/processed/<file>.webp'
+```
+
+Interpretation:
+- If `X-Image-Service-Instance` differs between a `200` and a `404`, requests are hitting **different origins**.
+- Fix by using a **single origin** or ensuring **shared persistent storage** for `PROCESSED_DIR` across all instances.
 
 

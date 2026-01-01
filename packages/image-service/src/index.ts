@@ -11,7 +11,8 @@ import { createPhotoRecord } from './db-client';
 import { RAW_EXTENSIONS } from './raw-converter';
 
 const app = express();
-const PORT = process.env.PORT || 8081;
+const PORT = parseInt(process.env.PORT || '8081', 10);
+const INSTANCE_ID = process.env.INSTANCE_ID || process.env.HOSTNAME || 'unknown';
 const UPLOAD_DIR = process.env.UPLOAD_DIR
   ? path.resolve(process.env.UPLOAD_DIR)
   : path.join(process.cwd(), 'uploads');
@@ -62,6 +63,12 @@ const corsOptions = {
 app.use(cors(corsOptions));
 
 app.use(express.json());
+
+// Add instance identifier to all responses (helps debug multi-instance / tunnel routing issues)
+app.use((_req, res, next) => {
+  res.setHeader('X-Image-Service-Instance', INSTANCE_ID);
+  next();
+});
 
 // Simple API key authentication middleware for cache purge
 function authenticatePurgeRequest(req: express.Request, res: express.Response, next: express.NextFunction) {
@@ -294,7 +301,22 @@ app.use('/processed', async (req, res, next) => {
 
   try {
     // Extract the file path after /processed/
-    const requestedFile = req.path.replace(/^\/processed\//, '').replace(/^\//, '');
+    // When using app.use('/processed', ...), Express typically strips the '/processed' prefix
+    // So req.path will be the remaining path (e.g., '/file.webp' for '/processed/file.webp')
+    // But handle both cases: prefix stripped and prefix still present
+    let requestedFile = req.path;
+    
+    // If path still contains /processed/, remove it (fallback case)
+    if (requestedFile.startsWith('/processed/')) {
+      requestedFile = requestedFile.substring('/processed/'.length);
+    } else if (requestedFile.startsWith('/processed')) {
+      requestedFile = requestedFile.substring('/processed'.length);
+    }
+    
+    // Remove leading slash(es)
+    requestedFile = requestedFile.replace(/^\/+/, '');
+    
+    // If path is empty, there's no file
     if (!requestedFile) {
       return next();
     }
@@ -305,6 +327,13 @@ app.use('/processed', async (req, res, next) => {
     const resolvedPath = path.resolve(filePath);
     const resolvedDir = path.resolve(PROCESSED_DIR);
     if (!resolvedPath.startsWith(resolvedDir)) {
+      console.warn('[Image Service] Path outside processed directory:', {
+        requestedFile,
+        resolvedPath,
+        processedDir: resolvedDir,
+        reqPath: req.path,
+        reqUrl: req.url,
+      });
       return res.status(403).json({ error: 'Forbidden' });
     }
 
@@ -313,12 +342,29 @@ app.use('/processed', async (req, res, next) => {
     try {
       stats = await fs.stat(resolvedPath);
       if (!stats.isFile()) {
+        console.warn('[Image Service] Requested processed path is not a file:', {
+          requestedFile,
+          resolvedPath,
+          processedDir: resolvedDir,
+          reqPath: req.path,
+          reqUrl: req.url,
+        });
         return res.status(404).json({ error: 'Not a file' });
       }
-    } catch {
+    } catch (error) {
+      console.warn('[Image Service] Processed file not found:', {
+        requestedFile,
+        resolvedPath,
+        processedDir: resolvedDir,
+        reqPath: req.path,
+        reqUrl: req.url,
+        error: error instanceof Error ? error.message : 'Unknown error',
+      });
       return res.status(404).json({
         error: 'File not found',
         path: req.path,
+        requestedFile,
+        resolvedPath,
       });
     }
 
@@ -533,11 +579,41 @@ app.use((err: Error, _req: express.Request, res: express.Response, _next: expres
   res.status(500).json({ error: 'Internal server error' });
 });
 
+// Handle unhandled promise rejections
+process.on('unhandledRejection', (reason, promise) => {
+  console.error('[Image Service] Unhandled Rejection at:', promise, 'reason:', reason);
+  // Don't exit - log and continue
+});
+
+// Handle uncaught exceptions
+process.on('uncaughtException', (error) => {
+  console.error('[Image Service] Uncaught Exception:', error);
+  // Exit on uncaught exceptions as they indicate a critical error
+  process.exit(1);
+});
+
 // Start server after directories are initialized
 ensureDirectories()
   .then(() => {
-    app.listen(PORT, () => {
-      // Service started successfully
+    console.log('[Image Service] Starting with directories:', {
+      uploadDir: UPLOAD_DIR,
+      processedDir: PROCESSED_DIR,
+      instanceId: INSTANCE_ID,
+      port: PORT,
+    });
+    
+    const server = app.listen(PORT, '0.0.0.0', () => {
+      console.log(`[Image Service] Server started successfully on port ${PORT}`);
+      console.log(`[Image Service] Health check available at http://0.0.0.0:${PORT}/health`);
+    });
+    
+    server.on('error', (error: NodeJS.ErrnoException) => {
+      if (error.code === 'EADDRINUSE') {
+        console.error(`[Image Service] Port ${PORT} is already in use`);
+      } else {
+        console.error('[Image Service] Server error:', error);
+      }
+      process.exit(1);
     });
   })
   .catch((error) => {
