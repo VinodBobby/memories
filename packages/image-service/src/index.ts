@@ -273,6 +273,20 @@ app.post('/api/upload', upload.single('file'), async (req, res) => {
 
 // Custom handler for processed images with better error handling and logging
 app.use('/processed', async (req, res, next) => {
+  // Handle OPTIONS preflight requests
+  if (req.method === 'OPTIONS') {
+    const origin = req.headers.origin;
+    if (origin && (allowedOrigins.includes('*') || allowedOrigins.includes(origin))) {
+      res.setHeader('Access-Control-Allow-Origin', origin);
+    } else if (allowedOrigins.includes('*')) {
+      res.setHeader('Access-Control-Allow-Origin', '*');
+    }
+    res.setHeader('Access-Control-Allow-Methods', 'GET, OPTIONS');
+    res.setHeader('Access-Control-Allow-Headers', 'Content-Type');
+    res.setHeader('Access-Control-Max-Age', '86400'); // 24 hours
+    return res.status(204).end();
+  }
+  
   // Only handle GET requests
   if (req.method !== 'GET') {
     return next();
@@ -308,10 +322,37 @@ app.use('/processed', async (req, res, next) => {
       });
     }
 
-    // Set proper headers
-    if (resolvedPath.endsWith('.webp')) {
-      res.setHeader('Content-Type', 'image/webp');
+    // Set proper Content-Type based on file extension
+    const ext = path.extname(resolvedPath).toLowerCase();
+    const contentTypeMap: Record<string, string> = {
+      '.webp': 'image/webp',
+      '.jpg': 'image/jpeg',
+      '.jpeg': 'image/jpeg',
+      '.png': 'image/png',
+      '.gif': 'image/gif',
+      '.bmp': 'image/bmp',
+      '.tiff': 'image/tiff',
+      '.tif': 'image/tiff',
+      '.avif': 'image/avif',
+      '.heif': 'image/heif',
+      '.heic': 'image/heic',
+      '.svg': 'image/svg+xml',
+    };
+    
+    const contentType = contentTypeMap[ext] || 'image/jpeg';
+    res.setHeader('Content-Type', contentType);
+    
+    // Set CORS headers explicitly to prevent ORB (Opaque Response Blocking)
+    const origin = req.headers.origin;
+    if (origin && (allowedOrigins.includes('*') || allowedOrigins.includes(origin))) {
+      res.setHeader('Access-Control-Allow-Origin', origin);
+    } else if (allowedOrigins.includes('*')) {
+      res.setHeader('Access-Control-Allow-Origin', '*');
     }
+    res.setHeader('Access-Control-Allow-Methods', 'GET, OPTIONS');
+    res.setHeader('Access-Control-Allow-Headers', 'Content-Type');
+    res.setHeader('Cross-Origin-Resource-Policy', 'cross-origin');
+    
     // Cache-Control for Cloudflare: no expiry (10 years) with immutable flag
     // Content-based hashing in filename ensures cache busting when content changes
     res.setHeader('Cache-Control', 'public, max-age=315360000, immutable');
