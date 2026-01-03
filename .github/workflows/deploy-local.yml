@@ -409,19 +409,146 @@ jobs:
           docker compose -f docker-compose.yml -f docker-compose.prod.yml logs image-service
           exit 1
 
-      - name: Verify volume mounts
+      - name: Verify and fix volume mounts
+        env:
+          PROCESSED_VOLUME_SECRET: ${{ secrets.PROCESSED_VOLUME }}
+          PROCESSED_VOLUME_VAR: ${{ vars.PROCESSED_VOLUME }}
+          UPLOAD_VOLUME_SECRET: ${{ secrets.UPLOAD_VOLUME }}
+          UPLOAD_VOLUME_VAR: ${{ vars.UPLOAD_VOLUME }}
+          PROCESSED_DIR_SECRET: ${{ secrets.PROCESSED_DIR }}
+          PROCESSED_DIR_VAR: ${{ vars.PROCESSED_DIR }}
+          UPLOAD_DIR_SECRET: ${{ secrets.UPLOAD_DIR }}
+          UPLOAD_DIR_VAR: ${{ vars.UPLOAD_DIR }}
         run: |
           echo "::group::Volume Mount Verification"
-          echo "Checking if volumes are correctly mounted in container..."
-          docker compose -f docker-compose.yml -f docker-compose.prod.yml exec -T image-service ls -la /app/processed | head -10 || echo "Could not list processed directory"
-          docker compose -f docker-compose.yml -f docker-compose.prod.yml exec -T image-service ls -la /app/uploads | head -10 || echo "Could not list uploads directory"
+          set +e  # Don't exit on error during verification
+          
+          # Initialize mount status
+          MOUNT_WORKING=false
+          
+          # Get mount paths (same logic as deploy step)
+          export PROCESSED_VOLUME="${PROCESSED_VOLUME_SECRET:-${PROCESSED_VOLUME_VAR:-/media/usbdrive/memories/processed}}"
+          export UPLOAD_VOLUME="${UPLOAD_VOLUME_SECRET:-${UPLOAD_VOLUME_VAR:-/media/usbdrive/memories/uploads}}"
+          export PROCESSED_DIR="${PROCESSED_DIR_SECRET:-${PROCESSED_DIR_VAR:-/app/processed}}"
+          export UPLOAD_DIR="${UPLOAD_DIR_SECRET:-${UPLOAD_DIR_VAR:-/app/uploads}}"
+          
+          HOST_PROCESSED="$PROCESSED_VOLUME"
+          HOST_UPLOAD="$UPLOAD_VOLUME"
+          
+          # Get container name
+          CONTAINER_NAME=$(docker compose -f docker-compose.yml -f docker-compose.prod.yml ps -q image-service)
+          if [ -z "$CONTAINER_NAME" ]; then
+            echo "::error::Container not found"
+            exit 1
+          fi
+          
+          echo "Checking volume mounts..."
+          echo "Container processed dir: $PROCESSED_DIR"
+          echo "Host processed dir: $HOST_PROCESSED"
+          echo "Container upload dir: $UPLOAD_DIR"
+          echo "Host upload dir: $HOST_UPLOAD"
+          
+          # Test write from container to verify mount is working
+          TEST_FILE=".volume-mount-test-$(date +%s).txt"
+          TEST_CONTENT="Volume mount test at $(date)"
+          
+          echo "Testing volume mount with write operation..."
+          if docker exec "$CONTAINER_NAME" sh -c "echo '$TEST_CONTENT' > $PROCESSED_DIR/$TEST_FILE" 2>/dev/null; then
+            echo "✓ Successfully wrote test file from container"
+            
+            # Check if file appears on host
+            if [ -f "$HOST_PROCESSED/$TEST_FILE" ]; then
+              echo "✓ Test file found on host - volume mount is working!"
+              rm -f "$HOST_PROCESSED/$TEST_FILE"
+              docker exec "$CONTAINER_NAME" rm -f "$PROCESSED_DIR/$TEST_FILE" 2>/dev/null || true
+              MOUNT_WORKING=true
+            else
+              echo "::error::Test file NOT found on host - volume mount is NOT working"
+              echo "Container can write but file doesn't appear on host"
+              docker exec "$CONTAINER_NAME" rm -f "$PROCESSED_DIR/$TEST_FILE" 2>/dev/null || true
+              MOUNT_WORKING=false
+            fi
+          else
+            echo "::warning::Could not write test file from container"
+            MOUNT_WORKING=false
+          fi
+          
+          # Compare file counts
+          CONTAINER_FILES=$(docker exec "$CONTAINER_NAME" find "$PROCESSED_DIR" -type f 2>/dev/null | wc -l)
+          HOST_FILES=$(find "$HOST_PROCESSED" -type f 2>/dev/null | wc -l)
+          
+          echo "Files in container: $CONTAINER_FILES"
+          echo "Files on host: $HOST_FILES"
+          
+          if [ "$CONTAINER_FILES" -ne "$HOST_FILES" ]; then
+            echo "::warning::File count mismatch - volume mount may not be working correctly"
+            MOUNT_WORKING=false
+          fi
+          
           echo "::endgroup::"
-
-          echo "::group::Host Directory Verification"
-          echo "Checking host directories..."
-          ls -la /media/usbdrive/memories/processed | head -10 || echo "Could not list host processed directory"
-          ls -la /media/usbdrive/memories/uploads | head -10 || echo "Could not list host uploads directory"
+          
+          # If mount is not working, force recreate container
+          if [ "$MOUNT_WORKING" != "true" ]; then
+            echo "::group::Fixing Volume Mount"
+            echo "Volume mount is not working correctly. Recreating container..."
+            
+            # Stop and remove container
+            docker compose -f docker-compose.yml -f docker-compose.prod.yml stop image-service || true
+            docker compose -f docker-compose.yml -f docker-compose.prod.yml rm -f image-service || true
+            
+            # Ensure host directories exist and are writable
+            sudo mkdir -p "$HOST_PROCESSED" "$HOST_UPLOAD" || true
+            sudo chmod 755 "$HOST_PROCESSED" "$HOST_UPLOAD" || true
+            
+            # Recreate container
+            echo "Recreating container with volume mounts..."
+            docker compose -f docker-compose.yml -f docker-compose.prod.yml up -d image-service
+            
+            # Wait for container to start
+            sleep 3
+            
+            # Verify new container
+            NEW_CONTAINER=$(docker compose -f docker-compose.yml -f docker-compose.prod.yml ps -q image-service)
+            if [ -z "$NEW_CONTAINER" ]; then
+              echo "::error::Container did not start after recreation"
+              docker compose -f docker-compose.yml -f docker-compose.prod.yml logs image-service
+              exit 1
+            fi
+            
+            # Test mount again
+            echo "Testing volume mount after recreation..."
+            sleep 2
+            TEST_FILE2=".volume-mount-test2-$(date +%s).txt"
+            if docker exec "$NEW_CONTAINER" sh -c "echo 'test' > $PROCESSED_DIR/$TEST_FILE2" 2>/dev/null; then
+              if [ -f "$HOST_PROCESSED/$TEST_FILE2" ]; then
+                echo "✓ Volume mount is now working!"
+                rm -f "$HOST_PROCESSED/$TEST_FILE2"
+                docker exec "$NEW_CONTAINER" rm -f "$PROCESSED_DIR/$TEST_FILE2" 2>/dev/null || true
+              else
+                echo "::error::Volume mount still not working after recreation"
+                echo "This may indicate a configuration issue with volume paths"
+                exit 1
+              fi
+            else
+              echo "::warning::Could not test write after recreation"
+            fi
+            
+            echo "::endgroup::"
+          fi
+          
+          # Final verification - list files
+          echo "::group::Final Volume Mount Status"
+          echo "Container directories:"
+          docker compose -f docker-compose.yml -f docker-compose.prod.yml exec -T image-service ls -la "$PROCESSED_DIR" 2>/dev/null | head -5 || echo "Could not list processed directory"
+          docker compose -f docker-compose.yml -f docker-compose.prod.yml exec -T image-service ls -la "$UPLOAD_DIR" 2>/dev/null | head -5 || echo "Could not list uploads directory"
+          
+          echo ""
+          echo "Host directories:"
+          ls -la "$HOST_PROCESSED" 2>/dev/null | head -5 || echo "Could not list host processed directory"
+          ls -la "$HOST_UPLOAD" 2>/dev/null | head -5 || echo "Could not list host uploads directory"
           echo "::endgroup::"
+          
+          set -e  # Re-enable exit on error
 
       - name: Clean up old images
         run: |
