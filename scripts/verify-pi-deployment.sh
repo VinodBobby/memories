@@ -120,6 +120,75 @@ echo "-----------------------------------"
 UPLOAD_PATH="${UPLOAD_VOLUME:-/media/admin/My Passport/memories/uploads}"
 PROCESSED_PATH="${PROCESSED_VOLUME:-/media/admin/My Passport/memories/processed}"
 
+echo "Running storage mount guard..."
+if UPLOAD_VOLUME="$UPLOAD_PATH" PROCESSED_VOLUME="$PROCESSED_PATH" ./scripts/ensure-storage-mounted.sh >/dev/null 2>&1; then
+    echo -e "${GREEN}✓${NC} Storage mount guard passed"
+else
+    echo -e "${RED}✗${NC} Storage mount guard failed"
+    ERRORS=$((ERRORS + 1))
+    echo "   Run for details:"
+    echo "   UPLOAD_VOLUME=\"$UPLOAD_PATH\" PROCESSED_VOLUME=\"$PROCESSED_PATH\" ./scripts/ensure-storage-mounted.sh"
+fi
+
+check_fs_and_mount() {
+    local label="$1"
+    local dir="$2"
+
+    if [ ! -d "$dir" ]; then
+        return 0
+    fi
+
+    echo ""
+    echo "   ${label} filesystem/mount info:"
+
+    local fs_type=""
+    if command -v stat >/dev/null 2>&1; then
+        fs_type=$(stat -f -c %T "$dir" 2>/dev/null || true)
+    fi
+    if [ -z "$fs_type" ] && command -v df >/dev/null 2>&1; then
+        # Fallback if stat doesn't support -c on this system
+        fs_type=$(df -T "$dir" 2>/dev/null | tail -1 | awk '{print $2}' || true)
+    fi
+
+    if [ -n "$fs_type" ]; then
+        echo "   - Filesystem type: $fs_type"
+    else
+        warn "Could not determine filesystem type for: $dir"
+    fi
+
+    if echo "$dir" | grep -q " "; then
+        warn "Path contains spaces (can break env var parsing/compose mounts): $dir"
+        echo "   Fix: use a mount point without spaces (e.g., /mnt/memories/uploads and /mnt/memories/processed)"
+    fi
+
+    # Print mount options (best-effort)
+    local mount_opts=""
+    if [ -r /proc/mounts ]; then
+        # Find the longest matching mount point prefix.
+        mount_opts=$(awk -v p="$dir" '
+            BEGIN { best_len=0; best="" }
+            {
+              mp=$2;
+              gsub(/\\040/, " ", mp);
+              if (index(p, mp) == 1 && length(mp) > best_len) { best_len=length(mp); best=$0 }
+            }
+            END { print best }
+        ' /proc/mounts 2>/dev/null | awk '{print $4}' || true)
+    fi
+    if [ -n "$mount_opts" ]; then
+        echo "   - Mount options: $mount_opts"
+    fi
+
+    # NTFS/FUSE warning: common root cause for "file exists on disk but API 404/403"
+    if [ "$fs_type" = "fuseblk" ] || [ "$fs_type" = "ntfs" ] || echo "$mount_opts" | grep -qE "(ntfs|fuse)"; then
+        warn "External storage appears to be NTFS/FUSE-mounted. This often blocks Docker containers from reading served files."
+        echo "   Fix (recommended): use ext4 for the storage drive."
+        echo "   Fix (if you must use NTFS): mount via /etc/fstab with ntfs-3g and options allowing Docker, e.g.:"
+        echo "     - uid=0,gid=0,umask=022,allow_other,big_writes,windows_names,nofail,x-systemd.automount"
+        echo "   Also ensure /etc/fuse.conf contains: user_allow_other"
+    fi
+}
+
 if [ -d "$UPLOAD_PATH" ]; then
     echo -e "${GREEN}✓${NC} Upload directory exists: $UPLOAD_PATH"
     if [ -w "$UPLOAD_PATH" ]; then
@@ -128,6 +197,7 @@ if [ -d "$UPLOAD_PATH" ]; then
         warn "Upload directory is not writable"
         echo "   Fix: chmod 755 '$UPLOAD_PATH'"
     fi
+    check_fs_and_mount "Upload path" "$UPLOAD_PATH"
 else
     warn "Upload directory not found: $UPLOAD_PATH"
     echo "   Note: This should match UPLOAD_VOLUME GitHub secret"
@@ -142,6 +212,7 @@ if [ -d "$PROCESSED_PATH" ]; then
         warn "Processed directory is not writable"
         echo "   Fix: chmod 755 '$PROCESSED_PATH'"
     fi
+    check_fs_and_mount "Processed path" "$PROCESSED_PATH"
 else
     warn "Processed directory not found: $PROCESSED_PATH"
     echo "   Note: This should match PROCESSED_VOLUME GitHub secret"

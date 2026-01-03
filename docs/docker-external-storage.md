@@ -81,6 +81,30 @@ sudo mount /dev/sdb1 /mnt/external-drive
 echo "/dev/sdb1 /mnt/external-drive ext4 defaults 0 2" | sudo tee -a /etc/fstab
 ```
 
+### Raspberry Pi + NTFS (External USB Drives)
+
+If your external drive is **NTFS** on Raspberry Pi, it is commonly mounted as **FUSE** (`fuseblk`).
+This frequently causes Docker containers to **fail to read** files even though the files exist, which breaks the image-service `/processed/*` endpoint.
+
+Hard requirements:
+- Use a **mount point without spaces** (avoid `/media/admin/My Passport/...`)
+- Mount using **`ntfs-3g`** with predictable ownership/permissions and **`allow_other`**
+- Ensure `/etc/fuse.conf` contains: `user_allow_other`
+
+Recommended fstab entry (example):
+
+```bash
+# Example (edit device + mountpoint)
+# /etc/fstab
+/dev/sda1 /mnt/memories ntfs-3g uid=0,gid=0,umask=022,allow_other,big_writes,windows_names,nofail,x-systemd.automount 0 0
+```
+
+Deployment guard (fails fast if mount/options are wrong):
+
+```bash
+UPLOAD_VOLUME=/mnt/memories/uploads PROCESSED_VOLUME=/mnt/memories/processed ./scripts/ensure-storage-mounted.sh
+```
+
 **macOS:**
 ```bash
 # External drives are typically mounted at /Volumes

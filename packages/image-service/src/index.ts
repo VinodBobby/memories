@@ -270,25 +270,9 @@ app.use('/processed', async (req, res, next) => {
   }
 
   try {
-    let requestedFile = '';
-    
-    if (req.url) {
-      const urlMatch = req.url.match(/^\/processed\/(.+?)(?:\?|$)/);
-      if (urlMatch) {
-        requestedFile = urlMatch[1];
-      }
-    }
-    
-    if (!requestedFile) {
-      requestedFile = req.path;
-      if (requestedFile.startsWith('/processed/')) {
-        requestedFile = requestedFile.substring('/processed/'.length);
-      } else if (requestedFile.startsWith('/processed')) {
-        requestedFile = requestedFile.substring('/processed'.length);
-      }
-    }
-    
-    requestedFile = requestedFile.replace(/^\/+/, '');
+    // Express strips the mount path (`/processed`) from `req.path` when mounted with `app.use('/processed', ...)`.
+    // So for a request like GET /processed/foo.webp, here `req.path` will be `/foo.webp`.
+    let requestedFile = (req.path || '').replace(/^\/+/, '');
     
     if (!requestedFile) {
       return next();
@@ -322,14 +306,47 @@ app.use('/processed', async (req, res, next) => {
       if (!stats.isFile()) {
         return res.status(404).json({ error: 'Not a file' });
       }
-    } catch {
-      return res.status(404).json({
-        error: 'File not found',
+    } catch (err) {
+      const e = err as NodeJS.ErrnoException;
+      const code = e?.code;
+
+      // On Raspberry Pi external drives mounted via FUSE/NTFS (e.g., `fuseblk`),
+      // permission issues can present as EACCES/EPERM even though the file exists.
+      if (code === 'EACCES' || code === 'EPERM') {
+        return res.status(403).json({
+          error: 'Permission denied',
+          code,
+          path: req.path,
+          requestedFile,
+          resolvedPath,
+          processedDir: PROCESSED_DIR,
+          hint:
+            'The processed directory appears to be unreadable by the container. ' +
+            'If you are using an NTFS/FUSE-mounted external drive on Raspberry Pi, mount it with options that allow Docker (uid/gid/umask and allow_other), ' +
+            'or move storage to an ext4 drive/mount point without spaces.',
+        });
+      }
+
+      if (code === 'ENOENT' || code === 'ENOTDIR') {
+        return res.status(404).json({
+          error: 'File not found',
+          code,
+          path: req.path,
+          requestedFile,
+          resolvedPath,
+          processedDir: PROCESSED_DIR,
+          resolvedProcessedDir: path.resolve(PROCESSED_DIR),
+        });
+      }
+
+      return res.status(500).json({
+        error: 'Failed to access file',
+        code: code || 'UNKNOWN',
         path: req.path,
         requestedFile,
         resolvedPath,
         processedDir: PROCESSED_DIR,
-        resolvedProcessedDir: path.resolve(PROCESSED_DIR),
+        details: e?.message || 'Unknown error',
       });
     }
     const ext = path.extname(resolvedPath).toLowerCase();

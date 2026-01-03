@@ -9,6 +9,8 @@
 
 Run the diagnostic script:
 ```bash
+./scripts/manage-volumes.sh --diagnose
+# Or use the legacy alias:
 ./scripts/diagnose-container.sh
 ```
 
@@ -159,8 +161,10 @@ The deployment workflow now includes:
 ## Getting Help
 
 If the issue persists:
-1. Run the diagnostic script: `./scripts/diagnose-container.sh`
-2. Check GitHub Actions logs for the deployment run
-3. Review container logs: `docker compose logs image-service`
-4. Verify all environment variables are set correctly
+1. Run the diagnostic script: `./scripts/manage-volumes.sh --diagnose`
+2. Verify volume mounts: `./scripts/manage-volumes.sh --verify`
+3. Fix volume issues: `./scripts/manage-volumes.sh --fix`
+4. Check GitHub Actions logs for the deployment run
+5. Review container logs: `docker compose logs image-service`
+6. Verify all environment variables are set correctly
 

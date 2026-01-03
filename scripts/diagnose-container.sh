@@ -1,7 +1,9 @@
 #!/bin/bash
-# Diagnostic script to check why the API service container is not running
+# DEPRECATED: This script has been merged into manage-volumes.sh
+# Redirecting to: ./scripts/manage-volumes.sh --diagnose
+# This script is kept for backward compatibility
 
-set -e
+exec "$(dirname "$0")/manage-volumes.sh" --diagnose "$@"
 
 echo "=== Container Status ==="
 docker compose -f docker-compose.yml -f docker-compose.prod.yml ps -a

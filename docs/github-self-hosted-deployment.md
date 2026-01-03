@@ -139,6 +139,16 @@ These are used by the deployment workflow to configure the Docker containers:
    - **deploy**: Pulls image and deploys (self-hosted runner)
 5. Click on the workflow run to see the progress
 
+### Storage Mount Guard (Raspberry Pi)
+
+If you are using an external USB drive (especially **NTFS/FUSE**) for `UPLOAD_VOLUME` / `PROCESSED_VOLUME`, run this guard on the Pi runner **before** `docker-compose up`:
+
+```bash
+UPLOAD_VOLUME=/mnt/memories/uploads PROCESSED_VOLUME=/mnt/memories/processed ./scripts/ensure-storage-mounted.sh
+```
+
+If it fails, fix the host mount (recommended: ext4; if using NTFS ensure `ntfs-3g` + `allow_other` + `uid/gid/umask` and `/etc/fuse.conf` has `user_allow_other`).
+
 ### Manual Trigger
 
 You can also trigger the workflow manually:
