@@ -31,27 +31,20 @@ async function ensureDirectories() {
   }
 }
 
-// CORS configuration
 const allowedOrigins =
   process.env.ALLOWED_ORIGINS?.split(',').map((origin) => origin.trim()) || [
     'http://localhost:8080',
   ];
 
-// Log allowed origins for debugging
-console.log('[Image Service] CORS allowed origins:', allowedOrigins);
-
 const corsOptions = {
   origin: (origin: string | undefined, callback: (err: Error | null, allow?: boolean) => void) => {
-    // Allow requests with no origin (like mobile apps or curl requests)
     if (!origin) {
       return callback(null, true);
     }
     
-    // Check if origin is in allowed list or wildcard is enabled
     if (allowedOrigins.includes('*') || allowedOrigins.includes(origin)) {
       callback(null, true);
     } else {
-      console.warn('[Image Service] CORS blocked origin:', origin);
       callback(new Error('Not allowed by CORS'));
     }
   },
@@ -64,13 +57,10 @@ app.use(cors(corsOptions));
 
 app.use(express.json());
 
-// Add instance identifier to all responses (helps debug multi-instance / tunnel routing issues)
 app.use((_req, res, next) => {
   res.setHeader('X-Image-Service-Instance', INSTANCE_ID);
   next();
 });
-
-// Simple API key authentication middleware for cache purge
 function authenticatePurgeRequest(req: express.Request, res: express.Response, next: express.NextFunction) {
   const apiKey = req.headers['x-api-key'] || req.body.apiKey;
   const expectedKey = process.env.CACHE_PURGE_API_KEY;
@@ -87,15 +77,12 @@ function authenticatePurgeRequest(req: express.Request, res: express.Response, n
   next();
 }
 
-// Supported image formats (formats that can be processed)
 const SUPPORTED_IMAGE_MIMETYPES = [
-  // Standard formats
   'image/jpeg',
   'image/jpg',
   'image/png',
   'image/gif',
   'image/webp',
-  // Additional formats
   'image/bmp',
   'image/tiff',
   'image/tif',
@@ -103,7 +90,6 @@ const SUPPORTED_IMAGE_MIMETYPES = [
   'image/heif',
   'image/heic',
   'image/svg+xml',
-  // RAW formats (will be converted before processing)
   'image/x-canon-cr2',
   'image/x-canon-cr3',
   'image/x-nikon-nef',
@@ -114,22 +100,20 @@ const SUPPORTED_IMAGE_MIMETYPES = [
   'image/x-pentax-pef',
   'image/x-adobe-dng',
   'image/x-raw',
-  'application/octet-stream', // Some RAW files use this
+  'application/octet-stream',
 ];
 
 const upload = multer({
   dest: UPLOAD_DIR,
   limits: {
-    fileSize: 100 * 1024 * 1024, // 100MB limit (increased for RAW files)
+    fileSize: 100 * 1024 * 1024,
   },
   fileFilter: (req, file, cb) => {
-    // Check MIME type
     if (file.mimetype && SUPPORTED_IMAGE_MIMETYPES.includes(file.mimetype.toLowerCase())) {
       cb(null, true);
       return;
     }
     
-    // Fallback: Check file extension for supported formats
     const ext = file.originalname.toLowerCase().split('.').pop();
     const supportedExtensions = ['jpg', 'jpeg', 'png', 'gif', 'webp', 'bmp', 'tiff', 'tif', 'avif', 'heif', 'heic', 'svg'];
     
@@ -138,7 +122,6 @@ const upload = multer({
       return;
     }
     
-    // Default: accept if it starts with image/
     if (file.mimetype.startsWith('image/')) {
       cb(null, true);
       return;
@@ -162,22 +145,15 @@ app.get('/health', async (req, res) => {
       },
     };
 
-    // Check database connection
     try {
       const { getClient } = await import('./db-client');
       const db = getClient();
       
-      // Try a simple query - service_role should bypass RLS
-      // Use galleries table (required for health check) or fallback to photos
       let queryError = null;
-      
-      // Try galleries first (used in health check)
       const galleriesResult = await db.from('galleries').select('id').limit(1);
       queryError = galleriesResult.error;
       
-      // If galleries fails, try photos as fallback
       if (queryError) {
-        console.warn('[Health Check] Galleries query failed, trying photos:', queryError.message);
         const photosResult = await db.from('photos').select('id').limit(1);
         queryError = photosResult.error;
       }
@@ -203,7 +179,6 @@ app.get('/health', async (req, res) => {
       health.checks.database = 'error';
     }
 
-    // Check disk space for upload and processed directories
     try {
       const stats = await Promise.all([
         fs.stat(UPLOAD_DIR).catch(() => null),
@@ -214,7 +189,6 @@ app.get('/health', async (req, res) => {
       health.checks.disk = 'error';
     }
 
-    // Determine overall status
     const allChecksOk = Object.values(health.checks).every((check) => check === 'ok');
     const statusCode = allChecksOk ? 200 : 503;
 
@@ -249,7 +223,6 @@ app.post('/api/upload', upload.single('file'), async (req, res) => {
       PROCESSED_DIR
     );
 
-    // Service role key bypasses RLS - no user token needed
     const photoRecord = await createPhotoRecord({
       gallery_id,
       user_id,
@@ -278,9 +251,7 @@ app.post('/api/upload', upload.single('file'), async (req, res) => {
   }
 });
 
-// Custom handler for processed images with better error handling and logging
 app.use('/processed', async (req, res, next) => {
-  // Handle OPTIONS preflight requests
   if (req.method === 'OPTIONS') {
     const origin = req.headers.origin;
     if (origin && (allowedOrigins.includes('*') || allowedOrigins.includes(origin))) {
@@ -290,85 +261,77 @@ app.use('/processed', async (req, res, next) => {
     }
     res.setHeader('Access-Control-Allow-Methods', 'GET, OPTIONS');
     res.setHeader('Access-Control-Allow-Headers', 'Content-Type');
-    res.setHeader('Access-Control-Max-Age', '86400'); // 24 hours
+    res.setHeader('Access-Control-Max-Age', '86400');
     return res.status(204).end();
   }
   
-  // Only handle GET requests
   if (req.method !== 'GET') {
     return next();
   }
 
   try {
-    // Extract the file path after /processed/
-    // When using app.use('/processed', ...), Express typically strips the '/processed' prefix
-    // So req.path will be the remaining path (e.g., '/file.webp' for '/processed/file.webp')
-    // But handle both cases: prefix stripped and prefix still present
-    let requestedFile = req.path;
+    let requestedFile = '';
     
-    // If path still contains /processed/, remove it (fallback case)
-    if (requestedFile.startsWith('/processed/')) {
-      requestedFile = requestedFile.substring('/processed/'.length);
-    } else if (requestedFile.startsWith('/processed')) {
-      requestedFile = requestedFile.substring('/processed'.length);
+    if (req.url) {
+      const urlMatch = req.url.match(/^\/processed\/(.+?)(?:\?|$)/);
+      if (urlMatch) {
+        requestedFile = urlMatch[1];
+      }
     }
     
-    // Remove leading slash(es)
+    if (!requestedFile) {
+      requestedFile = req.path;
+      if (requestedFile.startsWith('/processed/')) {
+        requestedFile = requestedFile.substring('/processed/'.length);
+      } else if (requestedFile.startsWith('/processed')) {
+        requestedFile = requestedFile.substring('/processed'.length);
+      }
+    }
+    
     requestedFile = requestedFile.replace(/^\/+/, '');
     
-    // If path is empty, there's no file
     if (!requestedFile) {
       return next();
     }
+    
+    try {
+      requestedFile = decodeURIComponent(requestedFile);
+    } catch (decodeError) {
+      try {
+        requestedFile = decodeURI(requestedFile);
+      } catch {
+        console.warn('[Image Service] Failed to decode file path:', {
+          original: req.path,
+          reqUrl: req.url,
+          requestedFile,
+          error: decodeError instanceof Error ? decodeError.message : 'Unknown',
+        });
+      }
+    }
 
     const filePath = path.join(PROCESSED_DIR, requestedFile);
-    
-    // Security: ensure the resolved path is within PROCESSED_DIR
     const resolvedPath = path.resolve(filePath);
     const resolvedDir = path.resolve(PROCESSED_DIR);
     if (!resolvedPath.startsWith(resolvedDir)) {
-      console.warn('[Image Service] Path outside processed directory:', {
-        requestedFile,
-        resolvedPath,
-        processedDir: resolvedDir,
-        reqPath: req.path,
-        reqUrl: req.url,
-      });
       return res.status(403).json({ error: 'Forbidden' });
     }
 
-    // Check if file exists
     let stats;
     try {
       stats = await fs.stat(resolvedPath);
       if (!stats.isFile()) {
-        console.warn('[Image Service] Requested processed path is not a file:', {
-          requestedFile,
-          resolvedPath,
-          processedDir: resolvedDir,
-          reqPath: req.path,
-          reqUrl: req.url,
-        });
         return res.status(404).json({ error: 'Not a file' });
       }
-    } catch (error) {
-      console.warn('[Image Service] Processed file not found:', {
-        requestedFile,
-        resolvedPath,
-        processedDir: resolvedDir,
-        reqPath: req.path,
-        reqUrl: req.url,
-        error: error instanceof Error ? error.message : 'Unknown error',
-      });
+    } catch {
       return res.status(404).json({
         error: 'File not found',
         path: req.path,
         requestedFile,
         resolvedPath,
+        processedDir: PROCESSED_DIR,
+        resolvedProcessedDir: path.resolve(PROCESSED_DIR),
       });
     }
-
-    // Set proper Content-Type based on file extension
     const ext = path.extname(resolvedPath).toLowerCase();
     const contentTypeMap: Record<string, string> = {
       '.webp': 'image/webp',
@@ -386,38 +349,23 @@ app.use('/processed', async (req, res, next) => {
     };
     
     const contentType = contentTypeMap[ext] || 'image/jpeg';
-    
-    // Set CORS headers explicitly to prevent ORB (Opaque Response Blocking)
-    // Images need CORS headers to be accessible cross-origin in browsers
-    // These must be set before sendFile to ensure they're included in the response
     const origin = req.headers.origin;
     
-    // For image requests, always set CORS headers to prevent ORB blocking
-    // Prefer wildcard if configured, otherwise use the requesting origin
-    // Images are generally safe to serve cross-origin
     if (allowedOrigins.includes('*')) {
       res.setHeader('Access-Control-Allow-Origin', '*');
     } else if (origin && allowedOrigins.includes(origin)) {
       res.setHeader('Access-Control-Allow-Origin', origin);
     } else {
-      // For images, be permissive to prevent ORB blocking
-      // Use the requesting origin if provided, otherwise use wildcard
       res.setHeader('Access-Control-Allow-Origin', origin || '*');
     }
     
     res.setHeader('Access-Control-Allow-Methods', 'GET, OPTIONS');
     res.setHeader('Access-Control-Allow-Headers', 'Content-Type');
     res.setHeader('Cross-Origin-Resource-Policy', 'cross-origin');
-    
-    // Set Content-Type header (required to prevent ORB blocking)
     res.setHeader('Content-Type', contentType);
-    
-    // Cache-Control for Cloudflare: no expiry (10 years) with immutable flag
-    // Content-based hashing in filename ensures cache busting when content changes
     res.setHeader('Cache-Control', 'public, max-age=315360000, immutable');
     res.setHeader('ETag', `"${stats.mtime.getTime()}"`);
     
-    // Serve the file - headers set above will be included in response
     res.sendFile(resolvedPath);
   } catch (error) {
     console.error('[Image Service] Error serving file:', error instanceof Error ? error.message : error);
@@ -427,7 +375,6 @@ app.use('/processed', async (req, res, next) => {
   }
 });
 
-// Cache purge endpoint
 app.post('/api/cache/purge', authenticatePurgeRequest, async (req, res) => {
   try {
     const { paths, purgeAll } = req.body;
@@ -442,17 +389,14 @@ app.post('/api/cache/purge', authenticatePurgeRequest, async (req, res) => {
 
     const results: Array<{ path: string; purged: boolean; method: string; error?: string }> = [];
 
-    // If Cloudflare API is configured, use it for purging
     if (cloudflareZoneId && cloudflareApiToken && cdnUrl) {
       try {
         const purgeUrls: string[] = [];
 
         if (purgeAll) {
-          // Purge all processed images (wildcard)
           const cdnBase = new URL(cdnUrl).origin;
           purgeUrls.push(`${cdnBase}/processed/*`);
         } else if (Array.isArray(paths)) {
-          // Purge specific paths
           for (const filePath of paths) {
             const fullUrl = filePath.startsWith('http') 
               ? filePath 
@@ -496,11 +440,8 @@ app.post('/api/cache/purge', authenticatePurgeRequest, async (req, res) => {
         });
       }
     } else {
-      // Fallback: Manual cache invalidation via file modification
-      // This works by touching files to change their mtime, which invalidates ETag-based caches
       try {
         if (purgeAll) {
-          // Touch all processed files
           const files = await fs.readdir(PROCESSED_DIR);
           const processedFiles = files.filter(f => f.endsWith('.webp'));
           
@@ -515,7 +456,6 @@ app.post('/api/cache/purge', authenticatePurgeRequest, async (req, res) => {
             });
           }
         } else if (Array.isArray(paths)) {
-          // Touch specific files
           for (const filePath of paths) {
             const resolvedPath = path.join(PROCESSED_DIR, filePath);
             const resolvedDir = path.resolve(PROCESSED_DIR);
@@ -579,32 +519,18 @@ app.use((err: Error, _req: express.Request, res: express.Response, _next: expres
   res.status(500).json({ error: 'Internal server error' });
 });
 
-// Handle unhandled promise rejections
 process.on('unhandledRejection', (reason, promise) => {
   console.error('[Image Service] Unhandled Rejection at:', promise, 'reason:', reason);
-  // Don't exit - log and continue
 });
 
-// Handle uncaught exceptions
 process.on('uncaughtException', (error) => {
   console.error('[Image Service] Uncaught Exception:', error);
-  // Exit on uncaught exceptions as they indicate a critical error
   process.exit(1);
 });
-
-// Start server after directories are initialized
 ensureDirectories()
   .then(() => {
-    console.log('[Image Service] Starting with directories:', {
-      uploadDir: UPLOAD_DIR,
-      processedDir: PROCESSED_DIR,
-      instanceId: INSTANCE_ID,
-      port: PORT,
-    });
-    
     const server = app.listen(PORT, '0.0.0.0', () => {
-      console.log(`[Image Service] Server started successfully on port ${PORT}`);
-      console.log(`[Image Service] Health check available at http://0.0.0.0:${PORT}/health`);
+      console.log(`[Image Service] Server started on port ${PORT}`);
     });
     
     server.on('error', (error: NodeJS.ErrnoException) => {
