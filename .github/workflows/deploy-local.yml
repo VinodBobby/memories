@@ -195,9 +195,111 @@ jobs:
 
           echo "✅ USB drive is accessible"
 
+          # NTFS-specific verification
+          echo "::group::NTFS Filesystem Verification"
+
+          # Get mount information
+          MOUNT_INFO=$(mount | grep -F " on /media/usbdrive " || true)
+          if [ -z "$MOUNT_INFO" ]; then
+            echo "::warning::Could not determine mount information"
+          else
+            echo "Mount info: $MOUNT_INFO"
+            
+            # Extract filesystem type and options
+            # Format: /dev/XXX on /media/usbdrive type FSTYPE (OPTIONS)
+            FS_TYPE=$(echo "$MOUNT_INFO" | awk '{print $5}' || echo "")
+            # Extract options from parentheses (everything after the opening paren)
+            MOUNT_OPTS=$(echo "$MOUNT_INFO" | sed -n 's/.*(\(.*\)).*/\1/p' || echo "")
+            
+            # Check if NTFS filesystem
+            if echo "$FS_TYPE" | grep -qiE "fuseblk|ntfs|ntfs3"; then
+              echo "Detected NTFS filesystem (type: $FS_TYPE)"
+              
+              # Verify it's mounted with ntfs-3g (not kernel ntfs which is read-only)
+              if echo "$MOUNT_INFO" | grep -q "type fuseblk"; then
+                echo "✅ Using FUSE (ntfs-3g) - supports read/write"
+              elif echo "$MOUNT_INFO" | grep -q "type ntfs"; then
+                echo "::warning::Using kernel NTFS driver - may be read-only"
+                if echo "$MOUNT_OPTS" | grep -qE "(^|,)ro(,|$)"; then
+                  echo "::error::NTFS mount is read-only. Remount with ntfs-3g for write access."
+                  exit 1
+                fi
+              fi
+              
+              # Check for required mount options for NTFS integrity
+              if [ -n "$MOUNT_OPTS" ]; then
+                echo "Mount options: $MOUNT_OPTS"
+                
+                # Check for read-only
+                if echo "$MOUNT_OPTS" | grep -qE "(^|,)ro(,|$)"; then
+                  echo "::error::NTFS mount is read-only. Cannot write to drive."
+                  exit 1
+                fi
+                
+                # Check for uid/gid (required for predictable permissions)
+                if ! echo "$MOUNT_OPTS" | grep -qE "(^|,)uid=[0-9]+"; then
+                  echo "::warning::NTFS mount missing uid= option - permissions may be unpredictable"
+                fi
+                if ! echo "$MOUNT_OPTS" | grep -qE "(^|,)gid=[0-9]+"; then
+                  echo "::warning::NTFS mount missing gid= option - permissions may be unpredictable"
+                fi
+                
+                # Check for umask (should be 022 for proper permissions)
+                if ! echo "$MOUNT_OPTS" | grep -qE "(^|,)umask=[0-9]+"; then
+                  echo "::warning::NTFS mount missing umask= option - recommend umask=022"
+                elif echo "$MOUNT_OPTS" | grep -qE "(^|,)umask=0*77(,|$)"; then
+                  echo "::warning::NTFS mount uses umask=077 (too restrictive) - recommend umask=022"
+                fi
+                
+                # Check for allow_other (required for Docker container access)
+                if ! echo "$MOUNT_OPTS" | grep -qE "(^|,)allow_other(,|$)"; then
+                  echo "::error::NTFS mount missing allow_other option - Docker containers cannot access the drive"
+                  echo "Remount with: mount -t ntfs-3g -o uid=0,gid=0,umask=022,allow_other,big_writes,windows_names /dev/XXX /media/usbdrive"
+                  echo "Also ensure /etc/fuse.conf contains: user_allow_other"
+                  exit 1
+                fi
+                
+                # Check for windows_names (prevents invalid filenames)
+                if ! echo "$MOUNT_OPTS" | grep -qE "(^|,)windows_names(,|$)"; then
+                  echo "::warning::NTFS mount missing windows_names option - may allow invalid filenames"
+                fi
+                
+                # Check for big_writes (improves performance)
+                if ! echo "$MOUNT_OPTS" | grep -qE "(^|,)big_writes(,|$)"; then
+                  echo "::warning::NTFS mount missing big_writes option - may have reduced performance"
+                fi
+              fi
+              
+              # Verify /etc/fuse.conf has user_allow_other
+              if [ -f /etc/fuse.conf ]; then
+                if grep -qE '^\s*user_allow_other\s*$' /etc/fuse.conf; then
+                  echo "✅ /etc/fuse.conf contains user_allow_other"
+                else
+                  echo "::error::/etc/fuse.conf missing user_allow_other - required for allow_other mount option"
+                  echo "Add 'user_allow_other' to /etc/fuse.conf"
+                  exit 1
+                fi
+              else
+                echo "::warning::/etc/fuse.conf not found - may cause permission issues"
+              fi
+              
+              echo "✅ NTFS filesystem verification complete"
+            else
+              echo "Filesystem type: $FS_TYPE (not NTFS - skipping NTFS-specific checks)"
+            fi
+          fi
+
+          echo "::endgroup::"
+
       - name: Create storage directories on USB drive
         run: |
           set +e  # Don't exit on error, we'll handle errors manually
+
+          # NTFS safety: We only modify directories, not files, to avoid filesystem corruption
+          # NTFS integrity is maintained by:
+          # 1. Using ntfs-3g with proper mount options (verified in previous step)
+          # 2. Only creating/modifying directories (not recursive operations on existing files)
+          # 3. Avoiding recursive chmod/chown on existing files
 
           # Test if we can access the USB drive
           if ! test -r /media/usbdrive 2>/dev/null; then
@@ -237,9 +339,12 @@ jobs:
           }
 
           # Only set permissions on directories (not recursively on existing files)
-          # This avoids I/O errors on existing files that might have issues
+          # NTFS safety: We avoid recursive operations to prevent filesystem corruption
+          # Directory permissions are set via mount options (uid/gid/umask), but we set
+          # them here as a fallback for newly created directories only
           if [ -d "/media/usbdrive/memories" ] && test -r /media/usbdrive/memories 2>/dev/null; then
             # Set permissions only on the directories we need (not recursive on all files)
+            # This is safe for NTFS as we're only touching directories, not existing files
             sudo chmod 755 /media/usbdrive/memories 2>/dev/null || true
             if [ -d "/media/usbdrive/memories/uploads" ]; then
               sudo chmod 755 /media/usbdrive/memories/uploads 2>/dev/null || true
@@ -249,6 +354,8 @@ jobs:
             fi
             
             # Try to set ownership only on the directories (not recursive)
+            # NTFS: Ownership is primarily controlled by mount options (uid/gid)
+            # This is a fallback for newly created directories only
             if [ -n "$USER" ] && id "$USER" >/dev/null 2>&1; then
               sudo chown "$USER:$USER" /media/usbdrive/memories 2>/dev/null || true
               if [ -d "/media/usbdrive/memories/uploads" ]; then
@@ -422,36 +529,36 @@ jobs:
         run: |
           echo "::group::Volume Mount Verification"
           set +e  # Don't exit on error during verification
-          
+
           # Initialize mount status
           MOUNT_WORKING=false
-          
+
           # Get mount paths (same logic as deploy step)
           export PROCESSED_VOLUME="${PROCESSED_VOLUME_SECRET:-${PROCESSED_VOLUME_VAR:-/media/usbdrive/memories/processed}}"
           export UPLOAD_VOLUME="${UPLOAD_VOLUME_SECRET:-${UPLOAD_VOLUME_VAR:-/media/usbdrive/memories/uploads}}"
           export PROCESSED_DIR="${PROCESSED_DIR_SECRET:-${PROCESSED_DIR_VAR:-/app/processed}}"
           export UPLOAD_DIR="${UPLOAD_DIR_SECRET:-${UPLOAD_DIR_VAR:-/app/uploads}}"
-          
+
           HOST_PROCESSED="$PROCESSED_VOLUME"
           HOST_UPLOAD="$UPLOAD_VOLUME"
-          
+
           # Get container name
           CONTAINER_NAME=$(docker compose -f docker-compose.yml -f docker-compose.prod.yml ps -q image-service)
           if [ -z "$CONTAINER_NAME" ]; then
             echo "::error::Container not found"
             exit 1
           fi
-          
+
           echo "Checking volume mounts..."
           echo "Container processed dir: $PROCESSED_DIR"
           echo "Host processed dir: $HOST_PROCESSED"
           echo "Container upload dir: $UPLOAD_DIR"
           echo "Host upload dir: $HOST_UPLOAD"
-          
+
           # Test write from container to verify mount is working
           TEST_FILE=".volume-mount-test-$(date +%s).txt"
           TEST_CONTENT="Volume mount test at $(date)"
-          
+
           echo "Testing volume mount with write operation..."
           if docker exec "$CONTAINER_NAME" sh -c "echo '$TEST_CONTENT' > $PROCESSED_DIR/$TEST_FILE" 2>/dev/null; then
             echo "✓ Successfully wrote test file from container"
@@ -472,21 +579,21 @@ jobs:
             echo "::warning::Could not write test file from container"
             MOUNT_WORKING=false
           fi
-          
+
           # Compare file counts
           CONTAINER_FILES=$(docker exec "$CONTAINER_NAME" find "$PROCESSED_DIR" -type f 2>/dev/null | wc -l)
           HOST_FILES=$(find "$HOST_PROCESSED" -type f 2>/dev/null | wc -l)
-          
+
           echo "Files in container: $CONTAINER_FILES"
           echo "Files on host: $HOST_FILES"
-          
+
           if [ "$CONTAINER_FILES" -ne "$HOST_FILES" ]; then
             echo "::warning::File count mismatch - volume mount may not be working correctly"
             MOUNT_WORKING=false
           fi
-          
+
           echo "::endgroup::"
-          
+
           # If mount is not working, force recreate container
           if [ "$MOUNT_WORKING" != "true" ]; then
             echo "::group::Fixing Volume Mount"
@@ -535,19 +642,19 @@ jobs:
             
             echo "::endgroup::"
           fi
-          
+
           # Final verification - list files
           echo "::group::Final Volume Mount Status"
           echo "Container directories:"
           docker compose -f docker-compose.yml -f docker-compose.prod.yml exec -T image-service ls -la "$PROCESSED_DIR" 2>/dev/null | head -5 || echo "Could not list processed directory"
           docker compose -f docker-compose.yml -f docker-compose.prod.yml exec -T image-service ls -la "$UPLOAD_DIR" 2>/dev/null | head -5 || echo "Could not list uploads directory"
-          
+
           echo ""
           echo "Host directories:"
           ls -la "$HOST_PROCESSED" 2>/dev/null | head -5 || echo "Could not list host processed directory"
           ls -la "$HOST_UPLOAD" 2>/dev/null | head -5 || echo "Could not list host uploads directory"
           echo "::endgroup::"
-          
+
           set -e  # Re-enable exit on error
 
       - name: Clean up old images

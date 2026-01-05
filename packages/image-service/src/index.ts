@@ -31,26 +31,48 @@ async function ensureDirectories() {
   }
 }
 
-const allowedOrigins =
+// Parse and normalize allowed origins
+const allowedOriginsRaw =
   process.env.ALLOWED_ORIGINS?.split(',').map((origin) => origin.trim()) || [
     'http://localhost:8080',
   ];
 
+// Normalize origins (remove trailing slashes, ensure consistent format)
+const allowedOrigins = allowedOriginsRaw.map((origin) => {
+  // Remove trailing slash if present
+  return origin.replace(/\/+$/, '');
+});
+
+// Log allowed origins on startup for debugging
+console.log('[Image Service] CORS allowed origins:', allowedOrigins);
+
 const corsOptions = {
   origin: (origin: string | undefined, callback: (err: Error | null, allow?: boolean) => void) => {
+    // Allow requests with no origin (same-origin, mobile apps, Postman, etc.)
     if (!origin) {
       return callback(null, true);
     }
     
-    if (allowedOrigins.includes('*') || allowedOrigins.includes(origin)) {
+    // Normalize the incoming origin (remove trailing slash)
+    const normalizedOrigin = origin.replace(/\/+$/, '');
+    
+    // Check if origin is allowed (exact match or wildcard)
+    if (allowedOrigins.includes('*') || allowedOrigins.includes(normalizedOrigin) || allowedOrigins.includes(origin)) {
       callback(null, true);
     } else {
-      callback(new Error('Not allowed by CORS'));
+      console.warn('[Image Service] CORS blocked origin:', {
+        received: origin,
+        normalized: normalizedOrigin,
+        allowed: allowedOrigins,
+      });
+      callback(new Error(`Not allowed by CORS. Origin: ${origin}`));
     }
   },
   credentials: false,
   methods: ['GET', 'POST', 'DELETE', 'OPTIONS'],
   allowedHeaders: ['Content-Type', 'Authorization', 'X-API-Key'],
+  exposedHeaders: ['X-Image-Service-Instance'],
+  maxAge: 86400, // 24 hours
 };
 
 app.use(cors(corsOptions));
@@ -203,6 +225,9 @@ app.get('/health', async (req, res) => {
   }
 });
 
+// Ensure CORS headers are set for upload endpoint (handles preflight)
+app.options('/api/upload', cors(corsOptions));
+
 app.post('/api/upload', upload.single('file'), async (req, res) => {
   try {
     if (!req.file) {
@@ -301,6 +326,7 @@ app.use('/processed', async (req, res, next) => {
     }
 
     let stats;
+    let actualPath = resolvedPath;
     try {
       stats = await fs.stat(resolvedPath);
       if (!stats.isFile()) {
@@ -327,29 +353,81 @@ app.use('/processed', async (req, res, next) => {
         });
       }
 
+      // Handle ENOENT - file not found, possibly due to encoding mismatch
+      // This can happen on NTFS when filenames contain invalid UTF-8 characters
       if (code === 'ENOENT' || code === 'ENOTDIR') {
-        return res.status(404).json({
-          error: 'File not found',
-          code,
+        // Try to find the file by listing directory and matching by pattern
+        // Extract fileId from requestedFile (format: {fileId}-{baseName}-{hash}.webp)
+        const fileIdMatch = requestedFile.match(/^([a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12})/);
+        if (fileIdMatch) {
+          const fileId = fileIdMatch[1];
+          try {
+            // List files in processed directory and find matching fileId
+            const files = await fs.readdir(PROCESSED_DIR);
+            const matchingFile = files.find(f => f.startsWith(fileId) && f.endsWith(path.extname(requestedFile)));
+            
+            if (matchingFile) {
+              // Found file with matching fileId, use it instead
+              actualPath = path.resolve(PROCESSED_DIR, matchingFile);
+              stats = await fs.stat(actualPath);
+              if (!stats.isFile()) {
+                return res.status(404).json({ error: 'Not a file' });
+              }
+              console.warn('[Image Service] Found file by fileId due to encoding mismatch:', {
+                requested: requestedFile,
+                found: matchingFile,
+                hint: 'Filename contains invalid UTF-8 characters. Consider re-uploading with sanitized filename.',
+              });
+            } else {
+              return res.status(404).json({
+                error: 'File not found',
+                code,
+                path: req.path,
+                requestedFile,
+                resolvedPath,
+                processedDir: PROCESSED_DIR,
+                resolvedProcessedDir: path.resolve(PROCESSED_DIR),
+                hint: 'File not found even after searching by fileId. The file may have been deleted or the filename encoding is corrupted.',
+              });
+            }
+          } catch {
+            // If we can't list directory, return original error
+            return res.status(404).json({
+              error: 'File not found',
+              code,
+              path: req.path,
+              requestedFile,
+              resolvedPath,
+              processedDir: PROCESSED_DIR,
+              resolvedProcessedDir: path.resolve(PROCESSED_DIR),
+              details: e?.message || 'Unknown error',
+            });
+          }
+        } else {
+          // No fileId in filename, can't search by pattern
+          return res.status(404).json({
+            error: 'File not found',
+            code,
+            path: req.path,
+            requestedFile,
+            resolvedPath,
+            processedDir: PROCESSED_DIR,
+            resolvedProcessedDir: path.resolve(PROCESSED_DIR),
+          });
+        }
+      } else {
+        return res.status(500).json({
+          error: 'Failed to access file',
+          code: code || 'UNKNOWN',
           path: req.path,
           requestedFile,
           resolvedPath,
           processedDir: PROCESSED_DIR,
-          resolvedProcessedDir: path.resolve(PROCESSED_DIR),
+          details: e?.message || 'Unknown error',
         });
       }
-
-      return res.status(500).json({
-        error: 'Failed to access file',
-        code: code || 'UNKNOWN',
-        path: req.path,
-        requestedFile,
-        resolvedPath,
-        processedDir: PROCESSED_DIR,
-        details: e?.message || 'Unknown error',
-      });
     }
-    const ext = path.extname(resolvedPath).toLowerCase();
+    const ext = path.extname(actualPath).toLowerCase();
     const contentTypeMap: Record<string, string> = {
       '.webp': 'image/webp',
       '.jpg': 'image/jpeg',
@@ -383,7 +461,7 @@ app.use('/processed', async (req, res, next) => {
     res.setHeader('Cache-Control', 'public, max-age=315360000, immutable');
     res.setHeader('ETag', `"${stats.mtime.getTime()}"`);
     
-    res.sendFile(resolvedPath);
+    res.sendFile(actualPath);
   } catch (error) {
     console.error('[Image Service] Error serving file:', error instanceof Error ? error.message : error);
     res.status(500).json({
