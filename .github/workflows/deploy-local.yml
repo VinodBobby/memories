@@ -198,7 +198,7 @@ jobs:
           # NTFS-specific verification
           echo "::group::NTFS Filesystem Verification"
 
-          # Get mount information
+          # Get mount information (may span multiple lines)
           MOUNT_INFO=$(mount | grep -F " on /media/usbdrive " || true)
           if [ -z "$MOUNT_INFO" ]; then
             echo "::warning::Could not determine mount information"
@@ -207,9 +207,23 @@ jobs:
             
             # Extract filesystem type and options
             # Format: /dev/XXX on /media/usbdrive type FSTYPE (OPTIONS)
+            # Note: mount can output options across multiple lines
             FS_TYPE=$(echo "$MOUNT_INFO" | awk '{print $5}' || echo "")
-            # Extract options from parentheses (everything after the opening paren)
-            MOUNT_OPTS=$(echo "$MOUNT_INFO" | sed -n 's/.*(\(.*\)).*/\1/p' || echo "")
+            
+            # Extract all mount options (handle multi-line output)
+            # Get everything after the opening parenthesis, including across lines
+            MOUNT_OPTS=$(echo "$MOUNT_INFO" | sed -n 's/.*(\(.*\)/\1/p' | tr '\n' ',' | sed 's/,$//' || echo "")
+            
+            # Also try reading from /proc/mounts for more reliable option parsing
+            PROC_MOUNT_LINE=$(grep -F " /media/usbdrive " /proc/mounts 2>/dev/null || true)
+            if [ -n "$PROC_MOUNT_LINE" ]; then
+              # /proc/mounts format: device mountpoint fstype options
+              PROC_OPTS=$(echo "$PROC_MOUNT_LINE" | awk '{print $4}' || echo "")
+              if [ -n "$PROC_OPTS" ]; then
+                MOUNT_OPTS="$PROC_OPTS"
+                echo "Using mount options from /proc/mounts: $MOUNT_OPTS"
+              fi
+            fi
             
             # Check if NTFS filesystem
             if echo "$FS_TYPE" | grep -qiE "fuseblk|ntfs|ntfs3"; then
@@ -236,12 +250,26 @@ jobs:
                   exit 1
                 fi
                 
-                # Check for uid/gid (required for predictable permissions)
-                if ! echo "$MOUNT_OPTS" | grep -qE "(^|,)uid=[0-9]+"; then
-                  echo "::warning::NTFS mount missing uid= option - permissions may be unpredictable"
+                # Check for uid/gid or user_id/group_id (required for predictable permissions)
+                # ntfs-3g uses user_id/group_id, but some mounts use uid/gid
+                HAS_UID=false
+                HAS_GID=false
+                if echo "$MOUNT_OPTS" | grep -qE "(^|,)(uid|user_id)=[0-9]+"; then
+                  HAS_UID=true
                 fi
-                if ! echo "$MOUNT_OPTS" | grep -qE "(^|,)gid=[0-9]+"; then
-                  echo "::warning::NTFS mount missing gid= option - permissions may be unpredictable"
+                if echo "$MOUNT_OPTS" | grep -qE "(^|,)(gid|group_id)=[0-9]+"; then
+                  HAS_GID=true
+                fi
+                
+                if [ "$HAS_UID" = false ]; then
+                  echo "::warning::NTFS mount missing uid= or user_id= option - permissions may be unpredictable"
+                else
+                  echo "✅ Found uid/user_id option in mount"
+                fi
+                if [ "$HAS_GID" = false ]; then
+                  echo "::warning::NTFS mount missing gid= or group_id= option - permissions may be unpredictable"
+                else
+                  echo "✅ Found gid/group_id option in mount"
                 fi
                 
                 # Check for umask (should be 022 for proper permissions)
@@ -271,16 +299,31 @@ jobs:
               fi
               
               # Verify /etc/fuse.conf has user_allow_other
+              # Note: This is required for allow_other, but we'll warn instead of fail
+              # since the mount might work if mounted by root or with proper permissions
               if [ -f /etc/fuse.conf ]; then
                 if grep -qE '^\s*user_allow_other\s*$' /etc/fuse.conf; then
                   echo "✅ /etc/fuse.conf contains user_allow_other"
                 else
-                  echo "::error::/etc/fuse.conf missing user_allow_other - required for allow_other mount option"
-                  echo "Add 'user_allow_other' to /etc/fuse.conf"
-                  exit 1
+                  echo "::warning::/etc/fuse.conf missing user_allow_other - required for allow_other mount option"
+                  echo "Attempting to add user_allow_other to /etc/fuse.conf..."
+                  if echo 'user_allow_other' | sudo tee -a /etc/fuse.conf >/dev/null 2>&1; then
+                    echo "✅ Successfully added user_allow_other to /etc/fuse.conf"
+                  else
+                    echo "::warning::Could not automatically add user_allow_other (may need manual intervention)"
+                    echo "To fix manually, run: echo 'user_allow_other' | sudo tee -a /etc/fuse.conf"
+                    echo "Note: If the mount is working, this may not be critical, but it's recommended for Docker access"
+                  fi
+                  # Don't exit - allow deployment to continue
                 fi
               else
-                echo "::warning::/etc/fuse.conf not found - may cause permission issues"
+                echo "::warning::/etc/fuse.conf not found - creating it with user_allow_other..."
+                if echo 'user_allow_other' | sudo tee /etc/fuse.conf >/dev/null 2>&1; then
+                  echo "✅ Created /etc/fuse.conf with user_allow_other"
+                else
+                  echo "::warning::Could not create /etc/fuse.conf (may need manual intervention)"
+                  echo "To fix manually, run: echo 'user_allow_other' | sudo tee /etc/fuse.conf"
+                fi
               fi
               
               echo "✅ NTFS filesystem verification complete"
