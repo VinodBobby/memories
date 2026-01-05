@@ -155,7 +155,23 @@ const upload = multer({
 
 app.get('/health', async (req, res) => {
   try {
-    const health = {
+    const health: {
+      status: string;
+      service: string;
+      timestamp: string;
+      uptime: number;
+      version: string;
+      checks: {
+        database: string;
+        disk: string;
+        databaseError?: {
+          message: string;
+          code?: string;
+          details?: string;
+          hint?: string;
+        };
+      };
+    } = {
       status: 'ok',
       service: 'image-service',
       timestamp: new Date().toISOString(),
@@ -171,23 +187,25 @@ app.get('/health', async (req, res) => {
       const { getClient } = await import('./db-client');
       const db = getClient();
       
-      let queryError = null;
+      // Try both tables to ensure database connectivity
       const galleriesResult = await db.from('galleries').select('id').limit(1);
-      queryError = galleriesResult.error;
+      const photosResult = await db.from('photos').select('id').limit(1);
       
-      if (queryError) {
-        const photosResult = await db.from('photos').select('id').limit(1);
-        queryError = photosResult.error;
-      }
+      const galleriesError = galleriesResult.error;
+      const photosError = photosResult.error;
       
-      if (queryError) {
-        console.error('[Health Check] Database query error:', {
-          message: queryError.message,
-          code: queryError.code,
-          details: queryError.details,
-          hint: queryError.hint,
-        });
+      if (galleriesError || photosError) {
+        const error = galleriesError || photosError;
+        const errorDetails = {
+          message: error?.message || 'Unknown database error',
+          code: error?.code,
+          details: error?.details,
+          hint: error?.hint,
+        };
+        
+        console.error('[Health Check] Database query error:', errorDetails);
         health.checks.database = 'error';
+        health.checks.databaseError = errorDetails;
       } else {
         health.checks.database = 'ok';
       }
@@ -199,6 +217,9 @@ app.get('/health', async (req, res) => {
         stack: errorStack,
       });
       health.checks.database = 'error';
+      health.checks.databaseError = {
+        message: errorMessage,
+      };
     }
 
     try {
