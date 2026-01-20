@@ -39,15 +39,24 @@ function getServiceRoleClient() {
 
   if (!databaseUrl || !databaseServiceKey) {
     const currentDir = process.cwd();
-    const envHint = currentDir.includes('packages/image-service')
+    const isDocker = process.env.NODE_ENV === 'production' && currentDir === '/app/packages/image-service';
+    const envHint = isDocker
+      ? 'Docker environment variables (check docker-compose.yml environment section)'
+      : currentDir.includes('packages/image-service')
       ? 'packages/image-service/.env.local or root .env.local'
       : 'root .env.local or packages/image-service/.env.local';
     
+    const missingVars = [];
+    if (!databaseUrl) missingVars.push('DATABASE_URL');
+    if (!databaseServiceKey) missingVars.push('DATABASE_SERVICE_ROLE_KEY');
+    
     throw new Error(
-      `Missing DATABASE_URL or DATABASE_SERVICE_ROLE_KEY environment variables.\n` +
+      `Missing required environment variables: ${missingVars.join(', ')}\n` +
       `  Current directory: ${currentDir}\n` +
-      `  Please check your .env.local file at: ${envHint}\n` +
-      `  Make sure the values are not placeholders (e.g., "your-local-service-role-key")`
+      `  NODE_ENV: ${process.env.NODE_ENV || 'not set'}\n` +
+      `  ${isDocker ? 'Running in Docker - ' : ''}Please check: ${envHint}\n` +
+      `  Make sure the values are not placeholders (e.g., "your-local-service-role-key")\n` +
+      `  ${isDocker ? 'Verify docker-compose.yml has environment variables set correctly' : ''}`
     );
   }
 

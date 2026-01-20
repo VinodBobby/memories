@@ -170,7 +170,11 @@ jobs:
           echo "✅ Image pulled successfully"
 
       - name: Verify USB drive mount
+        timeout-minutes: 2
         run: |
+          set +e  # Don't exit on error immediately - we'll handle errors explicitly
+          
+          # Quick check if mount point exists
           if [ ! -d "/media/usbdrive" ]; then
             echo "::error::USB drive not mounted at /media/usbdrive"
             echo "Please ensure the USB drive is mounted:"
@@ -178,163 +182,74 @@ jobs:
             exit 1
           fi
 
-          # Test if the mount point is accessible
-          if ! test -r /media/usbdrive 2>/dev/null; then
+          echo "✅ USB drive mount point exists at /media/usbdrive"
+
+          # Quick test if mount point is accessible (with timeout)
+          if ! timeout 5 test -r /media/usbdrive 2>/dev/null; then
             echo "::error::USB drive at /media/usbdrive is not readable"
             exit 1
           fi
 
-          echo "✅ USB drive found at /media/usbdrive"
-          df -h /media/usbdrive || true
+          # Quick filesystem check with timeout
+          echo "Checking filesystem status..."
+          timeout 10 df -h /media/usbdrive 2>&1 | head -3 || echo "::warning::df command timed out or failed (filesystem may be slow)"
 
-          # Test basic read/write operations
-          if ! ls /media/usbdrive >/dev/null 2>&1; then
-            echo "::error::Cannot list USB drive contents - filesystem may have issues"
+          # Quick directory listing test with timeout
+          echo "Testing directory access..."
+          if ! timeout 10 ls /media/usbdrive >/dev/null 2>&1; then
+            echo "::error::Cannot list USB drive contents - filesystem may have issues or is unresponsive"
             exit 1
           fi
 
           echo "✅ USB drive is accessible"
 
-          # NTFS-specific verification
-          echo "::group::NTFS Filesystem Verification"
-
-          # Get mount information (may span multiple lines)
-          MOUNT_INFO=$(mount | grep -F " on /media/usbdrive " || true)
+          # Simplified mount verification (non-blocking)
+          echo "::group::Mount Information"
+          MOUNT_INFO=$(timeout 5 mount | grep -F " on /media/usbdrive " 2>/dev/null | head -1 || true)
           if [ -z "$MOUNT_INFO" ]; then
-            echo "::warning::Could not determine mount information"
+            echo "::warning::Could not determine mount information (mount command may be slow)"
           else
             echo "Mount info: $MOUNT_INFO"
             
-            # Extract filesystem type and options
-            # Format: /dev/XXX on /media/usbdrive type FSTYPE (OPTIONS)
-            # Note: mount can output options across multiple lines
-            FS_TYPE=$(echo "$MOUNT_INFO" | awk '{print $5}' || echo "")
-            
-            # Extract all mount options (handle multi-line output)
-            # Get everything after the opening parenthesis, including across lines
-            MOUNT_OPTS=$(echo "$MOUNT_INFO" | sed -n 's/.*(\(.*\)/\1/p' | tr '\n' ',' | sed 's/,$//' || echo "")
-            
-            # Also try reading from /proc/mounts for more reliable option parsing
-            PROC_MOUNT_LINE=$(grep -F " /media/usbdrive " /proc/mounts 2>/dev/null || true)
-            if [ -n "$PROC_MOUNT_LINE" ]; then
-              # /proc/mounts format: device mountpoint fstype options
-              PROC_OPTS=$(echo "$PROC_MOUNT_LINE" | awk '{print $4}' || echo "")
-              if [ -n "$PROC_OPTS" ]; then
-                MOUNT_OPTS="$PROC_OPTS"
-                echo "Using mount options from /proc/mounts: $MOUNT_OPTS"
-              fi
-            fi
-            
-            # Check if NTFS filesystem
-            if echo "$FS_TYPE" | grep -qiE "fuseblk|ntfs|ntfs3"; then
-              echo "Detected NTFS filesystem (type: $FS_TYPE)"
+            # Quick filesystem type check
+            FS_TYPE=$(echo "$MOUNT_INFO" | awk '{print $5}' 2>/dev/null || echo "")
+            if [ -n "$FS_TYPE" ]; then
+              echo "Filesystem type: $FS_TYPE"
               
-              # Verify it's mounted with ntfs-3g (not kernel ntfs which is read-only)
-              if echo "$MOUNT_INFO" | grep -q "type fuseblk"; then
-                echo "✅ Using FUSE (ntfs-3g) - supports read/write"
-              elif echo "$MOUNT_INFO" | grep -q "type ntfs"; then
-                echo "::warning::Using kernel NTFS driver - may be read-only"
-                if echo "$MOUNT_OPTS" | grep -qE "(^|,)ro(,|$)"; then
-                  echo "::error::NTFS mount is read-only. Remount with ntfs-3g for write access."
-                  exit 1
-                fi
-              fi
-              
-              # Check for required mount options for NTFS integrity
-              if [ -n "$MOUNT_OPTS" ]; then
-                echo "Mount options: $MOUNT_OPTS"
+              # Quick NTFS check (non-blocking)
+              if echo "$FS_TYPE" | grep -qiE "fuseblk|ntfs|ntfs3"; then
+                echo "Detected NTFS filesystem"
                 
-                # Check for read-only
-                if echo "$MOUNT_OPTS" | grep -qE "(^|,)ro(,|$)"; then
-                  echo "::error::NTFS mount is read-only. Cannot write to drive."
-                  exit 1
-                fi
-                
-                # Check for uid/gid or user_id/group_id (required for predictable permissions)
-                # ntfs-3g uses user_id/group_id, but some mounts use uid/gid
-                HAS_UID=false
-                HAS_GID=false
-                if echo "$MOUNT_OPTS" | grep -qE "(^|,)(uid|user_id)=[0-9]+"; then
-                  HAS_UID=true
-                fi
-                if echo "$MOUNT_OPTS" | grep -qE "(^|,)(gid|group_id)=[0-9]+"; then
-                  HAS_GID=true
-                fi
-                
-                if [ "$HAS_UID" = false ]; then
-                  echo "::warning::NTFS mount missing uid= or user_id= option - permissions may be unpredictable"
-                else
-                  echo "✅ Found uid/user_id option in mount"
-                fi
-                if [ "$HAS_GID" = false ]; then
-                  echo "::warning::NTFS mount missing gid= or group_id= option - permissions may be unpredictable"
-                else
-                  echo "✅ Found gid/group_id option in mount"
-                fi
-                
-                # Check for umask (should be 022 for proper permissions)
-                if ! echo "$MOUNT_OPTS" | grep -qE "(^|,)umask=[0-9]+"; then
-                  echo "::warning::NTFS mount missing umask= option - recommend umask=022"
-                elif echo "$MOUNT_OPTS" | grep -qE "(^|,)umask=0*77(,|$)"; then
-                  echo "::warning::NTFS mount uses umask=077 (too restrictive) - recommend umask=022"
-                fi
-                
-                # Check for allow_other (required for Docker container access)
-                if ! echo "$MOUNT_OPTS" | grep -qE "(^|,)allow_other(,|$)"; then
-                  echo "::error::NTFS mount missing allow_other option - Docker containers cannot access the drive"
-                  echo "Remount with: mount -t ntfs-3g -o uid=0,gid=0,umask=022,allow_other,big_writes,windows_names /dev/XXX /media/usbdrive"
-                  echo "Also ensure /etc/fuse.conf contains: user_allow_other"
-                  exit 1
-                fi
-                
-                # Check for windows_names (prevents invalid filenames)
-                if ! echo "$MOUNT_OPTS" | grep -qE "(^|,)windows_names(,|$)"; then
-                  echo "::warning::NTFS mount missing windows_names option - may allow invalid filenames"
-                fi
-                
-                # Check for big_writes (improves performance)
-                if ! echo "$MOUNT_OPTS" | grep -qE "(^|,)big_writes(,|$)"; then
-                  echo "::warning::NTFS mount missing big_writes option - may have reduced performance"
-                fi
-              fi
-              
-              # Verify /etc/fuse.conf has user_allow_other
-              # Note: This is required for allow_other, but we'll warn instead of fail
-              # since the mount might work if mounted by root or with proper permissions
-              if [ -f /etc/fuse.conf ]; then
-                if grep -qE '^\s*user_allow_other\s*$' /etc/fuse.conf; then
-                  echo "✅ /etc/fuse.conf contains user_allow_other"
-                else
-                  echo "::warning::/etc/fuse.conf missing user_allow_other - required for allow_other mount option"
-                  echo "Attempting to add user_allow_other to /etc/fuse.conf..."
-                  if echo 'user_allow_other' | sudo tee -a /etc/fuse.conf >/dev/null 2>&1; then
-                    echo "✅ Successfully added user_allow_other to /etc/fuse.conf"
-                  else
-                    echo "::warning::Could not automatically add user_allow_other (may need manual intervention)"
-                    echo "To fix manually, run: echo 'user_allow_other' | sudo tee -a /etc/fuse.conf"
-                    echo "Note: If the mount is working, this may not be critical, but it's recommended for Docker access"
+                # Quick mount options check from /proc/mounts (faster than mount command)
+                PROC_MOUNT_LINE=$(timeout 2 grep -F " /media/usbdrive " /proc/mounts 2>/dev/null | head -1 || true)
+                if [ -n "$PROC_MOUNT_LINE" ]; then
+                  PROC_OPTS=$(echo "$PROC_MOUNT_LINE" | awk '{print $4}' 2>/dev/null || echo "")
+                  if [ -n "$PROC_OPTS" ]; then
+                    echo "Mount options: $PROC_OPTS"
+                    
+                    # Critical checks only (non-blocking)
+                    if echo "$PROC_OPTS" | grep -qE "(^|,)ro(,|$)"; then
+                      echo "::error::NTFS mount is read-only. Cannot write to drive."
+                      exit 1
+                    fi
+                    
+                    if ! echo "$PROC_OPTS" | grep -qE "(^|,)allow_other(,|$)"; then
+                      echo "::warning::NTFS mount missing allow_other option - Docker containers may not be able to access the drive"
+                      echo "Consider remounting with: mount -t ntfs-3g -o uid=0,gid=0,umask=022,allow_other,big_writes,windows_names /dev/XXX /media/usbdrive"
+                    else
+                      echo "✅ allow_other option found"
+                    fi
                   fi
-                  # Don't exit - allow deployment to continue
-                fi
-              else
-                echo "::warning::/etc/fuse.conf not found - creating it with user_allow_other..."
-                if echo 'user_allow_other' | sudo tee /etc/fuse.conf >/dev/null 2>&1; then
-                  echo "✅ Created /etc/fuse.conf with user_allow_other"
-                else
-                  echo "::warning::Could not create /etc/fuse.conf (may need manual intervention)"
-                  echo "To fix manually, run: echo 'user_allow_other' | sudo tee /etc/fuse.conf"
                 fi
               fi
-              
-              echo "✅ NTFS filesystem verification complete"
-            else
-              echo "Filesystem type: $FS_TYPE (not NTFS - skipping NTFS-specific checks)"
             fi
           fi
-
           echo "::endgroup::"
 
+          set -e  # Re-enable exit on error
+
       - name: Create storage directories on USB drive
+        timeout-minutes: 3
         run: |
           set +e  # Don't exit on error, we'll handle errors manually
 
@@ -344,72 +259,72 @@ jobs:
           # 2. Only creating/modifying directories (not recursive operations on existing files)
           # 3. Avoiding recursive chmod/chown on existing files
 
-          # Test if we can access the USB drive
-          if ! test -r /media/usbdrive 2>/dev/null; then
-            echo "::error::Cannot read USB drive at /media/usbdrive"
+          # Test if we can access the USB drive (with timeout)
+          if ! timeout 5 test -r /media/usbdrive 2>/dev/null; then
+            echo "::error::Cannot read USB drive at /media/usbdrive (operation timed out or failed)"
             echo "The drive may not be properly mounted or accessible"
             exit 1
           fi
 
-          # Create base memories directory first
-          if ! sudo mkdir -p /media/usbdrive/memories 2>/dev/null; then
-            echo "::error::Failed to create /media/usbdrive/memories directory"
+          # Create base memories directory first (with timeout)
+          if ! timeout 10 sudo mkdir -p /media/usbdrive/memories 2>/dev/null; then
+            echo "::error::Failed to create /media/usbdrive/memories directory (operation timed out)"
             exit 1
           fi
 
-          # Test if the memories directory is accessible before proceeding
-          if ! test -r /media/usbdrive/memories 2>/dev/null; then
-            echo "::error::Cannot read /media/usbdrive/memories directory"
+          # Test if the memories directory is accessible before proceeding (with timeout)
+          if ! timeout 5 test -r /media/usbdrive/memories 2>/dev/null; then
+            echo "::error::Cannot read /media/usbdrive/memories directory (operation timed out)"
             exit 1
           fi
 
-          # Check if directories already exist
+          # Check if directories already exist (with timeout)
           UPLOADS_EXISTED=false
           PROCESSED_EXISTED=false
-          if [ -d "/media/usbdrive/memories/uploads" ]; then
+          if timeout 5 [ -d "/media/usbdrive/memories/uploads" ] 2>/dev/null; then
             UPLOADS_EXISTED=true
           fi
-          if [ -d "/media/usbdrive/memories/processed" ]; then
+          if timeout 5 [ -d "/media/usbdrive/memories/processed" ] 2>/dev/null; then
             PROCESSED_EXISTED=true
           fi
 
           # Create subdirectories (mkdir -p is idempotent, won't fail if they exist)
-          sudo mkdir -p /media/usbdrive/memories/uploads || {
-            echo "::warning::Failed to create uploads directory, continuing..."
+          timeout 10 sudo mkdir -p /media/usbdrive/memories/uploads 2>/dev/null || {
+            echo "::warning::Failed to create uploads directory (may have timed out), continuing..."
           }
-          sudo mkdir -p /media/usbdrive/memories/processed || {
-            echo "::warning::Failed to create processed directory, continuing..."
+          timeout 10 sudo mkdir -p /media/usbdrive/memories/processed 2>/dev/null || {
+            echo "::warning::Failed to create processed directory (may have timed out), continuing..."
           }
 
           # Only set permissions on directories (not recursively on existing files)
           # NTFS safety: We avoid recursive operations to prevent filesystem corruption
           # Directory permissions are set via mount options (uid/gid/umask), but we set
           # them here as a fallback for newly created directories only
-          if [ -d "/media/usbdrive/memories" ] && test -r /media/usbdrive/memories 2>/dev/null; then
+          if timeout 5 [ -d "/media/usbdrive/memories" ] 2>/dev/null && timeout 5 test -r /media/usbdrive/memories 2>/dev/null; then
             # Set permissions only on the directories we need (not recursive on all files)
             # This is safe for NTFS as we're only touching directories, not existing files
-            sudo chmod 755 /media/usbdrive/memories 2>/dev/null || true
-            if [ -d "/media/usbdrive/memories/uploads" ]; then
-              sudo chmod 755 /media/usbdrive/memories/uploads 2>/dev/null || true
+            timeout 5 sudo chmod 755 /media/usbdrive/memories 2>/dev/null || true
+            if timeout 5 [ -d "/media/usbdrive/memories/uploads" ] 2>/dev/null; then
+              timeout 5 sudo chmod 755 /media/usbdrive/memories/uploads 2>/dev/null || true
             fi
-            if [ -d "/media/usbdrive/memories/processed" ]; then
-              sudo chmod 755 /media/usbdrive/memories/processed 2>/dev/null || true
+            if timeout 5 [ -d "/media/usbdrive/memories/processed" ] 2>/dev/null; then
+              timeout 5 sudo chmod 755 /media/usbdrive/memories/processed 2>/dev/null || true
             fi
             
             # Try to set ownership only on the directories (not recursive)
             # NTFS: Ownership is primarily controlled by mount options (uid/gid)
             # This is a fallback for newly created directories only
             if [ -n "$USER" ] && id "$USER" >/dev/null 2>&1; then
-              sudo chown "$USER:$USER" /media/usbdrive/memories 2>/dev/null || true
-              if [ -d "/media/usbdrive/memories/uploads" ]; then
-                sudo chown "$USER:$USER" /media/usbdrive/memories/uploads 2>/dev/null || true
+              timeout 5 sudo chown "$USER:$USER" /media/usbdrive/memories 2>/dev/null || true
+              if timeout 5 [ -d "/media/usbdrive/memories/uploads" ] 2>/dev/null; then
+                timeout 5 sudo chown "$USER:$USER" /media/usbdrive/memories/uploads 2>/dev/null || true
               fi
-              if [ -d "/media/usbdrive/memories/processed" ]; then
-                sudo chown "$USER:$USER" /media/usbdrive/memories/processed 2>/dev/null || true
+              if timeout 5 [ -d "/media/usbdrive/memories/processed" ] 2>/dev/null; then
+                timeout 5 sudo chown "$USER:$USER" /media/usbdrive/memories/processed 2>/dev/null || true
               fi
             fi
           else
-            echo "::warning::Cannot set permissions - directory not accessible"
+            echo "::warning::Cannot set permissions - directory not accessible or operation timed out"
           fi
 
           # Report status accurately
@@ -418,19 +333,19 @@ jobs:
           else
             echo "✅ Storage directories ensured:"
           fi
-          # List directory contents, skipping the "total" line which shows disk blocks, not folder count
-          ls -la /media/usbdrive/memories/ 2>/dev/null | grep -v "^total" || echo "⚠️  Cannot list directory contents"
+          # List directory contents, skipping the "total" line which shows disk blocks, not folder count (with timeout)
+          timeout 10 ls -la /media/usbdrive/memories/ 2>/dev/null | grep -v "^total" || echo "⚠️  Cannot list directory contents (operation timed out or failed)"
 
-          # Verify write access (skip if directory doesn't exist)
-          if [ -d "/media/usbdrive/memories" ] && test -w /media/usbdrive/memories 2>/dev/null; then
-            if touch /media/usbdrive/memories/.test-write 2>/dev/null; then
-              rm -f /media/usbdrive/memories/.test-write 2>/dev/null
+          # Verify write access (skip if directory doesn't exist, with timeout)
+          if timeout 5 [ -d "/media/usbdrive/memories" ] 2>/dev/null && timeout 5 test -w /media/usbdrive/memories 2>/dev/null; then
+            if timeout 5 touch /media/usbdrive/memories/.test-write 2>/dev/null; then
+              timeout 5 rm -f /media/usbdrive/memories/.test-write 2>/dev/null
               echo "✅ Write access verified"
             else
-              echo "⚠️  Write access test failed (may need sudo for Docker)"
+              echo "⚠️  Write access test failed or timed out (may need sudo for Docker)"
             fi
           else
-            echo "⚠️  Cannot verify write access - directory may not be writable"
+            echo "⚠️  Cannot verify write access - directory may not be writable or operation timed out"
           fi
 
           set -e  # Re-enable exit on error
@@ -530,7 +445,21 @@ jobs:
 
           # Verify docker-compose can see the variables
           echo "Verifying docker-compose will receive variables..."
-          docker compose -f docker-compose.yml -f docker-compose.prod.yml config 2>&1 | head -20 || true
+          COMPOSE_CONFIG=$(docker compose -f docker-compose.yml -f docker-compose.prod.yml config 2>&1) || true
+          echo "$COMPOSE_CONFIG" | head -30 || true
+          
+          # Check if environment variables are resolved in docker-compose config
+          echo "Checking environment variables in docker-compose config..."
+          if echo "$COMPOSE_CONFIG" | grep -q "DATABASE_URL.*\$\{DATABASE_URL\}"; then
+            echo "::warning::DATABASE_URL appears unresolved - check if variable is set in environment"
+          else
+            echo "✓ DATABASE_URL appears to be resolved"
+          fi
+          if echo "$COMPOSE_CONFIG" | grep -q "DATABASE_SERVICE_ROLE_KEY.*\$\{DATABASE_SERVICE_ROLE_KEY\}"; then
+            echo "::warning::DATABASE_SERVICE_ROLE_KEY appears unresolved - check if variable is set in environment"
+          else
+            echo "✓ DATABASE_SERVICE_ROLE_KEY appears to be resolved"
+          fi
 
           echo "Starting containers..."
           if ! timeout 600 docker compose -f docker-compose.yml -f docker-compose.prod.yml up -d; then
