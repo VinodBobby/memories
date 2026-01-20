@@ -38,8 +38,8 @@ function sanitizeFilename(filename: string): string {
   // Remove invalid UTF-8 replacement characters (ï¿½ = U+FFFD)
   sanitized = sanitized.replace(/\uFFFD/g, '');
   
-  // Remove control characters (0x00-0x1F, 0x7F)
-  sanitized = sanitized.replace(/[\x00-\x1F\x7F]/g, '');
+  // Remove control characters (Unicode category Cc)
+  sanitized = sanitized.replace(/[\p{Cc}]/gu, '');
   
   // Remove NTFS reserved characters (windows_names handles most, but be safe)
   // These can cause issues even with windows_names option
@@ -131,7 +131,7 @@ export async function processImage(
       }
     throw new Error(
       `Failed to process image format. Sharp library may not support this format. ` +
-      `Supported formats: JPEG, PNG, GIF, WebP, SVG, TIFF, BMP, AVIF, HEIF, HEIC. ` +
+      `Supported formats: JPEG, PNG, GIF, WebP, SVG, TIFF, BMP, AVIF, HEIF/HEIC (including Live Photo sequences). ` +
       `Error: ${error instanceof Error ? error.message : 'Unknown error'}`
     );
   }

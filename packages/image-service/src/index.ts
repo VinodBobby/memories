@@ -111,6 +111,10 @@ const SUPPORTED_IMAGE_MIMETYPES = [
   'image/avif',
   'image/heif',
   'image/heic',
+  'image/heif-sequence',
+  'image/heic-sequence',
+  'image/x-heif',
+  'image/x-heic',
   'image/svg+xml',
   'image/x-canon-cr2',
   'image/x-canon-cr3',
@@ -137,7 +141,7 @@ const upload = multer({
     }
     
     const ext = file.originalname.toLowerCase().split('.').pop();
-    const supportedExtensions = ['jpg', 'jpeg', 'png', 'gif', 'webp', 'bmp', 'tiff', 'tif', 'avif', 'heif', 'heic', 'svg'];
+    const supportedExtensions = ['jpg', 'jpeg', 'png', 'gif', 'webp', 'bmp', 'tiff', 'tif', 'avif', 'heif', 'heic', 'heifs', 'heics', 'svg'];
     
     if (ext && (supportedExtensions.includes(ext) || RAW_EXTENSIONS.includes(ext as typeof RAW_EXTENSIONS[number]))) {
       cb(null, true);
@@ -149,7 +153,7 @@ const upload = multer({
       return;
     }
     
-    cb(new Error(`Unsupported file type: ${file.mimetype}. Supported formats: JPG, PNG, GIF, WebP, BMP, TIFF, AVIF, HEIF, HEIC, SVG, RAW (CR2, CR3, NEF, ARW, RAF, ORF, RW2, PEF, DNG)`));
+    cb(new Error(`Unsupported file type: ${file.mimetype}. Supported formats: JPG, PNG, GIF, WebP, BMP, TIFF, AVIF, HEIF/HEIC (including Live Photo sequences), SVG, RAW (CR2, CR3, NEF, ARW, RAF, ORF, RW2, PEF, DNG)`));
   },
 });
 

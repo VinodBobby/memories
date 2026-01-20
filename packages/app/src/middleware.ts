@@ -79,7 +79,7 @@ export const config = {
      * - api/* (API routes handle their own auth)
      * - Static file extensions
      */
-    '/((?!_next/static|_next/image|favicon.ico|api/|.*\\.ico|.*\\.png|.*\\.jpg|.*\\.jpeg|.*\\.gif|.*\\.svg|.*\\.webp|.*\\.css|.*\\.js|.*\\.woff|.*\\.woff2|.*\\.ttf|.*\\.eot).*)',
+    '/((?!_next/static|_next/image|favicon.ico|api/|.*\\.ico|.*\\.png|.*\\.jpg|.*\\.jpeg|.*\\.gif|.*\\.svg|.*\\.webp|.*\\.avif|.*\\.bmp|.*\\.tif|.*\\.tiff|.*\\.heic|.*\\.heif|.*\\.heics|.*\\.heifs|.*\\.css|.*\\.js|.*\\.woff|.*\\.woff2|.*\\.ttf|.*\\.eot).*)',
   ],
 };
 
