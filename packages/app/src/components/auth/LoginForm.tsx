@@ -364,7 +364,7 @@ export default function LoginForm() {
       {/* Sign up link */}
       <div className="pt-4 text-center">
         <p className="text-sm text-foreground/60">
-          Don't have an account?{' '}
+          Don&apos;t have an account?{' '}
           <Link
             href="/auth/register"
             className="font-semibold text-blue-600 hover:text-teal-600 transition-colors"

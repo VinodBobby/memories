@@ -4,18 +4,17 @@
     "outDir": "./dist",
     "module": "commonjs",
     "moduleResolution": "node",
+    "ignoreDeprecations": "6.0",
     "target": "ES2022",
     "esModuleInterop": true,
     "skipLibCheck": true,
     "baseUrl": ".",
     "paths": {
-      "@memories/shared": ["../shared/src"],
-      "@memories/shared/*": ["../shared/src/*"]
+      "@memories/shared": ["../shared/dist"],
+      "@memories/shared/*": ["../shared/dist/*"]
     }
   },
   "include": ["src/**/*"],
   "exclude": ["node_modules", "dist"]
 }
-
-
 

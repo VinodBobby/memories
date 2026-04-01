@@ -48,7 +48,7 @@ export default function ShareGalleryModal({ isOpen, onClose, galleryName, galler
       <DialogContent className="sm:max-w-md bg-card/95 backdrop-blur-sm border-border">
         <DialogHeader>
           <DialogTitle className="text-xl font-semibold text-foreground">Share Gallery</DialogTitle>
-          <DialogDescription className="text-muted-foreground">Share "{galleryName}" with others</DialogDescription>
+          <DialogDescription className="text-muted-foreground">Share &quot;{galleryName}&quot; with others</DialogDescription>
         </DialogHeader>
 
         <div className="space-y-4 py-4">
@@ -105,4 +105,3 @@ export default function ShareGalleryModal({ isOpen, onClose, galleryName, galler
     </Dialog>
   );
 }
-

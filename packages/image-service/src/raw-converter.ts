@@ -48,8 +48,8 @@ export async function convertRawToProcessable(
     ], { timeout: 120000 }); // 2min timeout for large RAW files
   } catch (error) {
     throw new Error(
-      `Failed to convert RAW file: ${error instanceof Error ? error.message : 'Unknown error'}`
+      `Failed to convert RAW file: ${error instanceof Error ? error.message : 'Unknown error'}`,
+      { cause: error }
     );
   }
 }
-

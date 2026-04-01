@@ -88,7 +88,7 @@ When a photo is uploaded, **3 files** are created:
 
 const THUMBNAIL_WIDTH = 300;
 const THUMBNAIL_HEIGHT = 300;
-const WEBP_QUALITY = 75; // Quality for large images
+const WEBP_QUALITY = 85; // Quality for large images
 const WEBP_QUALITY_SMALL = 85; // Higher quality for small images (preserves quality)
 const MAX_WEBP_WIDTH = 1920; // Max width for full-size WebP
 const MAX_WEBP_HEIGHT = 1920; // Max height for full-size WebP

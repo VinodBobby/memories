@@ -160,6 +160,14 @@ export default function FullscreenLightbox({
     return () => clearInterval(interval);
   }, [isAutoplay, photos.length]);
 
+  const handleNext = () => {
+    setCurrentIndex((prev) => (prev + 1) % photos.length);
+  };
+
+  const handlePrevious = () => {
+    setCurrentIndex((prev) => (prev - 1 + photos.length) % photos.length);
+  };
+
   // Keyboard navigation
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
@@ -181,15 +189,7 @@ export default function FullscreenLightbox({
 
     window.addEventListener('keydown', handleKeyDown);
     return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [currentIndex, photos.length, onClose]);
-
-  const handleNext = () => {
-    setCurrentIndex((prev) => (prev + 1) % photos.length);
-  };
-
-  const handlePrevious = () => {
-    setCurrentIndex((prev) => (prev - 1 + photos.length) % photos.length);
-  };
+  }, [handleNext, handlePrevious, onClose]);
 
   const handleClose = async () => {
     isIntentionallyClosingRef.current = true;
@@ -300,4 +300,3 @@ export default function FullscreenLightbox({
     </div>
   );
 }
-

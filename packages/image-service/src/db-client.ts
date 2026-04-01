@@ -188,7 +188,8 @@ export async function createPhotoRecord(
     // Wrap unexpected errors
     const errorMessage = error instanceof Error ? error.message : 'Unknown error';
     console.error('[DB Client] Unexpected error in createPhotoRecord:', errorMessage);
-    throw new Error(`Failed to create photo record: ${errorMessage}`);
+    throw new Error(`Failed to create photo record: ${errorMessage}`, {
+      cause: error,
+    });
   }
 }
-
