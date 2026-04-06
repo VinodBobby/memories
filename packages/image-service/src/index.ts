@@ -13,6 +13,7 @@ import { RAW_EXTENSIONS } from './raw-converter';
 const app = express();
 const PORT = parseInt(process.env.PORT || '8081', 10);
 const INSTANCE_ID = process.env.INSTANCE_ID || process.env.HOSTNAME || 'unknown';
+const PROCESSED_ASSET_CACHE_CONTROL = 'public, max-age=315360000, immutable';
 const UPLOAD_DIR = process.env.UPLOAD_DIR
   ? path.resolve(process.env.UPLOAD_DIR)
   : path.join(process.cwd(), 'uploads');
@@ -301,21 +302,56 @@ app.post('/api/upload', upload.single('file'), async (req, res) => {
   }
 });
 
+function setProcessedAssetHeaders(
+  res: express.Response,
+  contentType: string,
+  stats: { size: number; mtime: Date },
+  etag: string
+) {
+  res.setHeader('Access-Control-Allow-Origin', '*');
+  res.setHeader('Access-Control-Allow-Methods', 'GET, HEAD, OPTIONS');
+  res.setHeader('Access-Control-Allow-Headers', 'Content-Type, If-None-Match, If-Modified-Since');
+  res.setHeader('Cross-Origin-Resource-Policy', 'cross-origin');
+  res.setHeader('Timing-Allow-Origin', '*');
+  res.setHeader('Content-Type', contentType);
+  res.setHeader('Content-Length', stats.size.toString());
+  res.setHeader('Cache-Control', PROCESSED_ASSET_CACHE_CONTROL);
+  res.setHeader('CDN-Cache-Control', PROCESSED_ASSET_CACHE_CONTROL);
+  res.setHeader('Cloudflare-CDN-Cache-Control', PROCESSED_ASSET_CACHE_CONTROL);
+  res.setHeader('Last-Modified', stats.mtime.toUTCString());
+  res.setHeader('ETag', etag);
+}
+
+function isConditionalRequestFresh(req: express.Request, etag: string, mtime: Date) {
+  const ifNoneMatch = req.headers['if-none-match'];
+  if (typeof ifNoneMatch === 'string') {
+    const etags = ifNoneMatch.split(',').map((value) => value.trim());
+    if (etags.includes('*') || etags.includes(etag)) {
+      return true;
+    }
+  }
+
+  const ifModifiedSince = req.headers['if-modified-since'];
+  if (typeof ifModifiedSince === 'string') {
+    const since = Date.parse(ifModifiedSince);
+    if (!Number.isNaN(since) && mtime.getTime() <= since) {
+      return true;
+    }
+  }
+
+  return false;
+}
+
 app.use('/processed', async (req, res, next) => {
   if (req.method === 'OPTIONS') {
-    const origin = req.headers.origin;
-    if (origin && (allowedOrigins.includes('*') || allowedOrigins.includes(origin))) {
-      res.setHeader('Access-Control-Allow-Origin', origin);
-    } else if (allowedOrigins.includes('*')) {
-      res.setHeader('Access-Control-Allow-Origin', '*');
-    }
-    res.setHeader('Access-Control-Allow-Methods', 'GET, OPTIONS');
-    res.setHeader('Access-Control-Allow-Headers', 'Content-Type');
+    res.setHeader('Access-Control-Allow-Origin', '*');
+    res.setHeader('Access-Control-Allow-Methods', 'GET, HEAD, OPTIONS');
+    res.setHeader('Access-Control-Allow-Headers', 'Content-Type, If-None-Match, If-Modified-Since');
     res.setHeader('Access-Control-Max-Age', '86400');
     return res.status(204).end();
   }
   
-  if (req.method !== 'GET') {
+  if (req.method !== 'GET' && req.method !== 'HEAD') {
     return next();
   }
 
@@ -469,22 +505,13 @@ app.use('/processed', async (req, res, next) => {
     };
     
     const contentType = contentTypeMap[ext] || 'image/jpeg';
-    const origin = req.headers.origin;
-    
-    if (allowedOrigins.includes('*')) {
-      res.setHeader('Access-Control-Allow-Origin', '*');
-    } else if (origin && allowedOrigins.includes(origin)) {
-      res.setHeader('Access-Control-Allow-Origin', origin);
-    } else {
-      res.setHeader('Access-Control-Allow-Origin', origin || '*');
+    const etag = `"${stats.mtime.getTime()}-${stats.size}"`;
+
+    setProcessedAssetHeaders(res, contentType, stats, etag);
+
+    if (isConditionalRequestFresh(req, etag, stats.mtime)) {
+      return res.status(304).end();
     }
-    
-    res.setHeader('Access-Control-Allow-Methods', 'GET, OPTIONS');
-    res.setHeader('Access-Control-Allow-Headers', 'Content-Type');
-    res.setHeader('Cross-Origin-Resource-Policy', 'cross-origin');
-    res.setHeader('Content-Type', contentType);
-    res.setHeader('Cache-Control', 'public, max-age=315360000, immutable');
-    res.setHeader('ETag', `"${stats.mtime.getTime()}"`);
     
     res.sendFile(actualPath);
   } catch (error) {
@@ -666,4 +693,3 @@ ensureDirectories()
     console.error('[Image Service] Critical: Cannot initialize directories', error);
     process.exit(1);
   });
-
