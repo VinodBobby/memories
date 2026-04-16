@@ -9,6 +9,7 @@ import fs from 'fs/promises';
 import { processImage } from './image-processor';
 import { createPhotoRecord } from './db-client';
 import { RAW_EXTENSIONS } from './raw-converter';
+import { createConcurrencyLimiter } from './concurrency-limiter';
 
 const app = express();
 const PORT = parseInt(process.env.PORT || '8081', 10);
@@ -20,6 +21,18 @@ const UPLOAD_DIR = process.env.UPLOAD_DIR
 const PROCESSED_DIR = process.env.PROCESSED_DIR
   ? path.resolve(process.env.PROCESSED_DIR)
   : path.join(process.cwd(), 'processed');
+
+const MAX_CONCURRENT = parseInt(process.env.MAX_CONCURRENT_IMAGE_REQUESTS || '50', 10);
+const MAX_QUEUED = parseInt(process.env.MAX_QUEUED_IMAGE_REQUESTS || '2000', 10);
+const QUEUE_TIMEOUT_MS = 10_000;
+
+const imageLimiter = createConcurrencyLimiter({
+  maxConcurrent: MAX_CONCURRENT,
+  maxQueued: MAX_QUEUED,
+  queueTimeoutMs: QUEUE_TIMEOUT_MS,
+});
+
+let seenCfRay = false;
 
 // Ensure directories exist on startup
 async function ensureDirectories() {
@@ -341,6 +354,16 @@ function isConditionalRequestFresh(req: express.Request, etag: string, mtime: Da
 
   return false;
 }
+
+app.use('/processed', (req, _res, next) => {
+  if (!seenCfRay && req.headers['cf-ray']) {
+    seenCfRay = true;
+    console.log('[Image Service] Cloudflare detected (Cf-Ray header present) - CDN caching active');
+  }
+  next();
+});
+
+app.use('/processed', imageLimiter.middleware);
 
 app.use('/processed', async (req, res, next) => {
   if (req.method === 'OPTIONS') {
@@ -678,6 +701,19 @@ ensureDirectories()
   .then(() => {
     const server = app.listen(PORT, '0.0.0.0', () => {
       console.log(`[Image Service] Server started on port ${PORT}`);
+      console.log(`[Image Service] Concurrency limiter: max_concurrent=${MAX_CONCURRENT}, max_queued=${MAX_QUEUED}, timeout=${QUEUE_TIMEOUT_MS}ms`);
+
+      if (process.env.NODE_ENV === 'production') {
+        setTimeout(() => {
+          if (!seenCfRay) {
+            console.warn(
+              '[Image Service] WARNING: No Cf-Ray header detected after startup. ' +
+              'Requests may be hitting the origin directly without CDN caching. ' +
+              'Ensure NEXT_PUBLIC_CDN_URL is set and traffic routes through Cloudflare.'
+            );
+          }
+        }, 60_000);
+      }
     });
     
     server.on('error', (error: NodeJS.ErrnoException) => {

@@ -1,6 +1,6 @@
 'use client';
 
-import { useRef, useState, useEffect, useCallback } from 'react';
+import { useRef, useState, useEffect } from 'react';
 import { imageQueue } from '@/lib/image-queue';
 
 interface QueuedImageProps extends React.ImgHTMLAttributes<HTMLImageElement> {
@@ -23,27 +23,26 @@ export default function QueuedImage({
   onError,
   ...rest
 }: QueuedImageProps) {
-  const imgRef = useRef<HTMLImageElement>(null);
   const placeholderRef = useRef<HTMLDivElement>(null);
   const [activeSrc, setActiveSrc] = useState<string | null>(null);
   const [loaded, setLoaded] = useState(false);
   const idRef = useRef(`qi-${++idCounter}`);
-
-  const handleVisible = useCallback(() => {
-    imageQueue.enqueue(idRef.current, priority).then(() => {
-      setActiveSrc(src);
-    });
-  }, [src, priority]);
+  const enqueuedRef = useRef(false);
 
   useEffect(() => {
-    const el = activeSrc ? imgRef.current : placeholderRef.current;
+    if (enqueuedRef.current) return;
+
+    const el = placeholderRef.current;
     if (!el) return;
 
     const observer = new IntersectionObserver(
       ([entry]) => {
         if (entry.isIntersecting) {
+          enqueuedRef.current = true;
           observer.disconnect();
-          handleVisible();
+          imageQueue.enqueue(idRef.current, priority).then(() => {
+            setActiveSrc(src);
+          });
         }
       },
       { rootMargin }
@@ -52,9 +51,8 @@ export default function QueuedImage({
     observer.observe(el);
     return () => {
       observer.disconnect();
-      imageQueue.cancel(idRef.current);
     };
-  }, [handleVisible, rootMargin, activeSrc]);
+  }, [src, priority, rootMargin]);
 
   useEffect(() => {
     return () => {
@@ -77,7 +75,6 @@ export default function QueuedImage({
   if (activeSrc) {
     return (
       <img
-        ref={imgRef}
         src={activeSrc}
         alt={alt}
         className={`${className || ''} transition-opacity duration-300 ${loaded ? 'opacity-100' : 'opacity-0'}`}

@@ -5,6 +5,14 @@ const path = require('path');
 // So we go up two levels to get to monorepo root
 const monorepoRoot = path.resolve(__dirname, '../..');
 
+if (process.env.NODE_ENV === 'production' && !process.env.NEXT_PUBLIC_CDN_URL) {
+  console.warn(
+    '\x1b[33m[next.config] WARNING: NEXT_PUBLIC_CDN_URL is not set. ' +
+    'All image requests will hit the image service pod directly, bypassing CDN caching. ' +
+    'Set NEXT_PUBLIC_CDN_URL to your Cloudflare-fronted hostname for production.\x1b[0m'
+  );
+}
+
 /** @type {import('next').NextConfig} */
 const nextConfig = {
   reactStrictMode: true,
