@@ -88,12 +88,14 @@ NEXT_PUBLIC_IMAGE_SERVICE_URL
 - **Value**: The hostname that serves your image service (must handle `POST /api/upload` and `GET /processed/*`), e.g. `https://images.yourdomain.com` or `https://memories-api.yourdomain.com`
 - **Environment**: Production, Preview, Development
 
-#### Optional: CDN Configuration
+#### CDN configuration (recommended for production)
 ```
 NEXT_PUBLIC_CDN_URL
 ```
-- **Value**: The hostname used for serving processed images (often the same as `NEXT_PUBLIC_IMAGE_SERVICE_URL` when using Cloudflare caching on `/processed/*`)
-- **Environment**: Production, Preview (optional)
+- **Value**: The hostname the browser should use for `GET /processed/*` (often the same as `NEXT_PUBLIC_IMAGE_SERVICE_URL` when Cloudflare caches `/processed/*` on that hostname)
+- **Environment**: Production and Preview
+
+If you omit this in production, the app falls back to `NEXT_PUBLIC_IMAGE_SERVICE_URL` for every image URL and the Next.js build prints a warning—traffic may hammer your image service origin instead of the CDN edge.
 
 ### 3.2 Environment Variable Format
 

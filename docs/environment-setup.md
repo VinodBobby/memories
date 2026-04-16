@@ -61,7 +61,7 @@ For production deployments (Vercel, etc.), set environment variables in your dep
 - `NEXT_PUBLIC_DATABASE_URL`
 - `NEXT_PUBLIC_DATABASE_ANON_KEY`
 - `NEXT_PUBLIC_IMAGE_SERVICE_URL`
-- `NEXT_PUBLIC_CDN_URL` (if using CDN)
+- `NEXT_PUBLIC_CDN_URL` (strongly recommended in production so image reads can be cached at the CDN)
 - `DATABASE_URL` (for image service)
 - `DATABASE_SERVICE_ROLE_KEY` (for image service)
 
@@ -74,7 +74,7 @@ For production deployments (Vercel, etc.), set environment variables in your dep
 | `NEXT_PUBLIC_DATABASE_URL` | Database connection URL | Yes |
 | `NEXT_PUBLIC_DATABASE_ANON_KEY` | Database anonymous key | Yes |
 | `NEXT_PUBLIC_IMAGE_SERVICE_URL` | Image service URL | Yes |
-| `NEXT_PUBLIC_CDN_URL` | CDN URL for images | No |
+| `NEXT_PUBLIC_CDN_URL` | CDN-facing hostname for `GET /processed/*` in the browser | No (omit in local dev; set in production for edge caching) |
 
 ### Image Service Variables
 
@@ -84,10 +84,14 @@ For production deployments (Vercel, etc.), set environment variables in your dep
 | `DATABASE_SERVICE_ROLE_KEY` | Database service role key | Yes |
 | `PORT` | Service port | No (default: 8081) |
 | `NODE_ENV` | Node environment | No (default: development) |
+| `MAX_CONCURRENT_IMAGE_REQUESTS` | Max concurrent `GET /processed/*` handlers | No (default: 50) |
+| `MAX_QUEUED_IMAGE_REQUESTS` | Max requests waiting for a slot when at capacity | No (default: 2000) |
 | `UPLOAD_DIR` | Upload directory path (container path) | No (default: /app/uploads) |
 | `PROCESSED_DIR` | Processed images directory (container path) | No (default: /app/processed) |
 | `UPLOAD_VOLUME` | Host path for uploads (external drive) | No (default: ./packages/image-service/uploads) |
 | `PROCESSED_VOLUME` | Host path for processed images (external drive) | No (default: ./packages/image-service/processed) |
+
+See [CDN vs image service](./cdn-vs-image-service.md) for how these interact with Cloudflare and the Next.js app.
 
 ## Docker Compose
 

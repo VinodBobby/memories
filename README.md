@@ -7,12 +7,29 @@ A complete photo gallery platform built with Next.js 16, PostgreSQL, and on-prem
 ```
 Users → Next.js (Vercel) → PostgreSQL
  ↑
- CDN (Cloudflare)
+ CDN (Cloudflare) — optional; see NEXT_PUBLIC_CDN_URL
  ↑
- Cloudflare Tunnel
+ Cloudflare Tunnel (or direct ingress)
  ↑
- On-Prem Image-Service (Local or Docker)
+ On-Prem Image Service (Local or Docker)
 ```
+
+### Image delivery and load protection
+
+Large galleries can trigger thousands of `GET /processed/*` requests. The stack uses several layers so the image service stays responsive:
+
+| Layer | Where | What it does |
+|-------|--------|----------------|
+| **Browser** | Next.js (`image-queue.ts`, `QueuedImage`, `PhotoGrid`) | Batches of 50 grid items; intersection-based load; **6** concurrent image fetches per tab via the shared queue before `src` is set. |
+| **CDN** | Cloudflare (recommended) | Caches processed assets at the edge using `Cache-Control` from the image service. Set `NEXT_PUBLIC_CDN_URL` to your CDN-facing hostname so reads do not all hit origin. |
+| **Origin** | Image service Express app | `GET /processed/*` is limited by a concurrency queue (defaults: 50 in-flight, up to 2000 waiting, 10s wait timeout). `/health` and `/api/upload` are not throttled. |
+
+Production checks:
+
+- **Next.js build**: If `NODE_ENV=production` and `NEXT_PUBLIC_CDN_URL` is unset, the build logs a warning (images fall back to `NEXT_PUBLIC_IMAGE_SERVICE_URL`).
+- **Image service**: In production, if no `Cf-Ray` header appears within 60s of startup, a warning is logged (traffic may not be going through Cloudflare).
+
+See [CDN vs image service](docs/cdn-vs-image-service.md) and [Cloudflare setup](docs/cloudflare-setup.md).
 
 ## Features
 
@@ -20,7 +37,8 @@ Users → Next.js (Vercel) → PostgreSQL
 - **Galleries**: Create, edit, and manage photo galleries
 - **Photo Upload**: Upload images with automatic WebP conversion and thumbnail generation
 - **Image Processing**: On-prem image processing service (runs locally or in Docker)
-- **CDN Integration**: Cloudflare CDN with cache-busting via versioned filenames
+- **CDN integration**: Optional `NEXT_PUBLIC_CDN_URL` for edge-cached reads; cache-busting via hashed filenames
+- **Load protection**: Client-side fetch queue and progressive gallery rendering; server-side concurrency limits on `/processed/*`
 - **Analytics**: Visit tracking with device ID
 - **Soft Deletes**: Support for soft-deleting galleries and photos
 
@@ -244,15 +262,22 @@ For more details, see [Environment Setup Guide](docs/environment-setup.md) or [Q
 | `DATABASE_SERVICE_ROLE_KEY` | Service role key for image service | `eyJhbGc...` |
 | `NEXT_PUBLIC_IMAGE_SERVICE_URL` | Image service URL | `http://localhost:8081` |
 
-**Optional:**
+**Optional (Next.js):**
 
 | Variable | Description | When to use |
 |----------|-------------|-------------|
-| `NEXT_PUBLIC_CDN_URL` | CDN URL for images | Production with CDN |
+| `NEXT_PUBLIC_CDN_URL` | Hostname for `GET /processed/*` in the browser | **Strongly recommended in production** so Cloudflare (or another CDN) can cache images. Can match `NEXT_PUBLIC_IMAGE_SERVICE_URL`. |
 | `PORT` | Image service port | Custom port (default: 8081) |
 | `NODE_ENV` | Node environment | Development/Production |
 
-See [Environment Setup Guide](docs/environment-setup.md) for detailed configuration.
+**Optional (image service — origin protection):**
+
+| Variable | Default | Description |
+|----------|---------|-------------|
+| `MAX_CONCURRENT_IMAGE_REQUESTS` | `50` | Max simultaneous `GET /processed/*` handlers |
+| `MAX_QUEUED_IMAGE_REQUESTS` | `2000` | Max requests waiting for a slot |
+
+See [Environment Setup Guide](docs/environment-setup.md) and [CDN vs image service](docs/cdn-vs-image-service.md).
 
 ## Project Structure
 
@@ -394,7 +419,7 @@ See `database/migrations/001_initial_schema.sql` for full schema.
    - Converts to WebP
    - Generates thumbnail
 4. Metadata stored in database
-5. Images served via CDN with long TTL
+5. Images served via CDN (when configured) with long TTL; origin applies concurrency limits on `/processed/*`
 
 ## CDN Setup
 

@@ -181,6 +181,12 @@ NEXT_PUBLIC_CDN_URL=https://images.yourdomain.com
 
 If `CDN_URL` is not set, the app falls back to `IMAGE_SERVICE_URL` for serving images.
 
+### Origin protection (image service)
+
+Even when Cloudflare is in front, cache misses and first-time fetches still hit your image service. The Express app applies a **concurrency limiter** to `GET /processed/*` only (not `/health` or `/api/upload`). Defaults: 50 concurrent file serves, up to 2000 queued waiters, 10s wait timeout before `503` with `Retry-After`. Override with `MAX_CONCURRENT_IMAGE_REQUESTS` and `MAX_QUEUED_IMAGE_REQUESTS` on the image service container.
+
+In production, the service logs once when it sees a `Cf-Ray` header (Cloudflare). If none appears shortly after startup, check that browser image URLs use a hostname that routes through Cloudflare.
+
 ## Single-Host Setup (Image Service Hosted at “API Hostname”)
 
 If your image service is hosted at a hostname like `memories-api.yourdomain.com` (and Cloudflare is caching `/processed/*` on that same hostname), set both variables to that hostname:

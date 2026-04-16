@@ -147,17 +147,46 @@ NEXT_PUBLIC_IMAGE_SERVICE_URL=http://localhost:8081
 
 ```
 ┌─────────────┐
-│   Browser   │
+│   Browser   │  (progressive grid, visibility + client fetch queue)
 └──────┬──────┘
        │
        ├─── POST /api/upload ────► Image Service URL (API operations)
        │
-       └─── GET /processed/... ──► CDN URL (if set) ──► Image Service
-                                    │
-                                    └───► Cached by CDN
-                                    │
-                                    └───► Faster delivery
+       └─── GET /processed/... ──► CDN URL (if set) ──► Origin (image service)
+                                    │                      │
+                                    └── Cached by CDN      └── Concurrency limiter
+                                    │                         then fs + sendFile
+                                    └── Faster delivery
 ```
+
+## Layered load protection
+
+1. **Client (Next.js)** — Gallery grids do not mount every thumbnail at once; visible tiles load through a small concurrent fetch queue so one tab does not open unlimited parallel requests to the same host.
+
+2. **CDN (recommended)** — Point `NEXT_PUBLIC_CDN_URL` at a Cloudflare-fronted hostname so repeat and geographic traffic is served from the edge. The image service still sends long-lived `Cache-Control` headers on `/processed/*`.
+
+3. **Origin (image service)** — `GET /processed/*` passes through a concurrency limiter before file I/O. Defaults: 50 concurrent in-flight requests, up to 2000 queued waiters, 10s queue wait timeout. Tune with `MAX_CONCURRENT_IMAGE_REQUESTS` and `MAX_QUEUED_IMAGE_REQUESTS`. `/health` and `/api/upload` are not limited.
+
+### Client implementation (Next.js app)
+
+| Piece | Location | Behavior |
+|-------|-----------|----------|
+| Fetch queue | [`packages/app/src/lib/image-queue.ts`](../packages/app/src/lib/image-queue.ts) | Singleton queue; at most **6** image loads proceed at once per browser tab; slots released on load/error/timeout. |
+| Thumbnail wrapper | [`packages/app/src/components/photos/QueuedImage.tsx`](../packages/app/src/components/photos/QueuedImage.tsx) | IntersectionObserver gates visibility; `src` is set only after a queue slot is granted (no double-fetch of unchanged URLs). |
+| Gallery grid | [`packages/app/src/components/photos/PhotoGrid.tsx`](../packages/app/src/components/photos/PhotoGrid.tsx) | Renders photos in batches of **50**; a sentinel triggers loading the next batch on scroll (limits DOM size for huge galleries). |
+| Cover picker | [`packages/app/src/components/galleries/CoverPhotoSelector.tsx`](../packages/app/src/components/galleries/CoverPhotoSelector.tsx) | Uses `QueuedImage` for tiles instead of unbounded parallel `<img>` requests. |
+
+### Server implementation (image service)
+
+| Piece | Location | Behavior |
+|-------|-----------|----------|
+| Concurrency limiter | [`packages/image-service/src/concurrency-limiter.ts`](../packages/image-service/src/concurrency-limiter.ts) | Express middleware; caps active + queued `GET /processed/*` before the existing file handler in [`index.ts`](../packages/image-service/src/index.ts). |
+
+## Verification and warnings
+
+**Next.js production build** — If `NODE_ENV=production` and `NEXT_PUBLIC_CDN_URL` is not set, `next.config.js` prints a warning: image URLs fall back to `NEXT_PUBLIC_IMAGE_SERVICE_URL`, so browsers may hit the origin for every asset.
+
+**Image service runtime** — On the first `/processed/*` request that includes a `Cf-Ray` header, the service logs that Cloudflare traffic was detected. In production, if no `Cf-Ray` appears within 60 seconds of startup, a warning is logged (traffic may be bypassing the CDN).
 
 ## Cache Configuration
 

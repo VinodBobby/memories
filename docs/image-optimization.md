@@ -36,10 +36,12 @@ When a photo is uploaded, **3 files** are created:
 - **After**: Full-size WebP only loaded when viewing fullscreen
 - **Impact**: Faster page loads, less bandwidth usage
 
-### 5. Lazy Loading
-- Added `loading="lazy"` and `decoding="async"` to grid images
-- Images load as user scrolls, not all at once
-- **Impact**: Faster initial page load, better performance
+### 5. Lazy loading, progressive grid, and fetch queue
+- Gallery grids render in batches (not every row at once) and use intersection-based visibility so off-screen tiles do not request images immediately.
+- A small client-side queue caps how many image requests run at once per tab, reducing bursts to the CDN or origin.
+- **Impact**: Large galleries do not open thousands of parallel connections to the image host; initial DOM and network load stay bounded.
+
+The image service also limits concurrent `GET /processed/*` work on the server (configurable via `MAX_CONCURRENT_IMAGE_REQUESTS` / `MAX_QUEUED_IMAGE_REQUESTS`). See [CDN vs image service](./cdn-vs-image-service.md).
 
 ## File Size Comparison
 

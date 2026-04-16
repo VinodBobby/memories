@@ -33,19 +33,24 @@ This document outlines the performance optimizations applied to ensure component
 
 ### 3. Image Optimization
 
-**Problem**: Images loaded without optimization increase page weight.
+**Problem**: Images loaded without optimization increase page weight; large galleries can overwhelm the image host with parallel requests.
 
 **Solution**:
-- Lazy loading for below-fold images
-- Blur placeholder for better UX
-- WebP/AVIF format support
-- Proper `sizes` attribute for responsive images
+- Thumbnails in the grid; full WebP in lightbox
+- Progressive rendering and intersection-based loading (`PhotoGrid`, `QueuedImage`)
+- Client-side fetch queue to cap concurrent image requests per tab
+- WebP/AVIF in Next image config where applicable
+- Server-side concurrency limit on `GET /processed/*` in the image service (see [cdn-vs-image-service.md](./cdn-vs-image-service.md))
 
 **Files**:
-- `components/photos/PhotoGrid.tsx`
-- `next.config.js`
+- `packages/app/src/lib/image-queue.ts` (client fetch queue, default 6 concurrent)
+- `packages/app/src/components/photos/PhotoGrid.tsx` (batches of 50, sentinel scroll)
+- `packages/app/src/components/photos/QueuedImage.tsx`
+- `packages/app/src/components/galleries/CoverPhotoSelector.tsx`
+- `packages/image-service/src/concurrency-limiter.ts`
+- `next.config.js` (production warning if `NEXT_PUBLIC_CDN_URL` unset)
 
-**Impact**: Reduces image payload by ~60-70%
+**Impact**: Reduces image payload and stabilizes origin load under large galleries
 
 ### 4. CSS Optimization
 
