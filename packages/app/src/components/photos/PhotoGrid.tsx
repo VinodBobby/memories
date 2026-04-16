@@ -198,7 +198,7 @@ export default function PhotoGrid({
               <QueuedImage
                 src={photo.src || '/placeholder.svg'}
                 alt={photo.original_filename}
-                className="w-full h-auto group-hover:scale-105 transition-transform duration-300"
+                className="w-full h-auto object-cover group-hover:scale-105 transition-transform duration-300"
                 style={{
                   aspectRatio: photo.aspectRatio || 1,
                 }}

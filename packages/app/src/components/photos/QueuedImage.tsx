@@ -3,15 +3,11 @@
 import { useRef, useState, useEffect, useCallback } from 'react';
 import { imageQueue } from '@/lib/image-queue';
 
-interface QueuedImageProps {
+interface QueuedImageProps extends React.ImgHTMLAttributes<HTMLImageElement> {
   src: string;
   alt: string;
-  className?: string;
-  style?: React.CSSProperties;
   priority?: number;
   rootMargin?: string;
-  onLoad?: () => void;
-  onError?: () => void;
 }
 
 let idCounter = 0;
@@ -19,27 +15,28 @@ let idCounter = 0;
 export default function QueuedImage({
   src,
   alt,
-  className,
-  style,
   priority = 0,
   rootMargin = '200px 0px',
+  className,
+  style,
   onLoad,
   onError,
+  ...rest
 }: QueuedImageProps) {
-  const containerRef = useRef<HTMLDivElement>(null);
+  const imgRef = useRef<HTMLImageElement>(null);
+  const placeholderRef = useRef<HTMLDivElement>(null);
   const [activeSrc, setActiveSrc] = useState<string | null>(null);
   const [loaded, setLoaded] = useState(false);
   const idRef = useRef(`qi-${++idCounter}`);
 
   const handleVisible = useCallback(() => {
-    const id = idRef.current;
-    imageQueue.enqueue(id, priority).then(() => {
+    imageQueue.enqueue(idRef.current, priority).then(() => {
       setActiveSrc(src);
     });
   }, [src, priority]);
 
   useEffect(() => {
-    const el = containerRef.current;
+    const el = activeSrc ? imgRef.current : placeholderRef.current;
     if (!el) return;
 
     const observer = new IntersectionObserver(
@@ -57,7 +54,7 @@ export default function QueuedImage({
       observer.disconnect();
       imageQueue.cancel(idRef.current);
     };
-  }, [handleVisible, rootMargin]);
+  }, [handleVisible, rootMargin, activeSrc]);
 
   useEffect(() => {
     return () => {
@@ -65,32 +62,41 @@ export default function QueuedImage({
     };
   }, []);
 
-  const handleLoad = () => {
+  const handleLoad = (e: React.SyntheticEvent<HTMLImageElement>) => {
     setLoaded(true);
     imageQueue.release(idRef.current);
-    onLoad?.();
+    onLoad?.(e);
   };
 
-  const handleError = () => {
+  const handleError = (e: React.SyntheticEvent<HTMLImageElement>) => {
     setLoaded(true);
     imageQueue.release(idRef.current);
-    onError?.();
+    onError?.(e);
   };
+
+  if (activeSrc) {
+    return (
+      <img
+        ref={imgRef}
+        src={activeSrc}
+        alt={alt}
+        className={`${className || ''} transition-opacity duration-300 ${loaded ? 'opacity-100' : 'opacity-0'}`}
+        style={style}
+        onLoad={handleLoad}
+        onError={handleError}
+        decoding="async"
+        {...rest}
+      />
+    );
+  }
 
   return (
-    <div ref={containerRef} className={className} style={style}>
-      {activeSrc ? (
-        <img
-          src={activeSrc}
-          alt={alt}
-          className={`w-full h-full object-cover transition-opacity duration-300 ${loaded ? 'opacity-100' : 'opacity-0'}`}
-          onLoad={handleLoad}
-          onError={handleError}
-          decoding="async"
-        />
-      ) : (
-        <div className="w-full h-full bg-muted animate-pulse" />
-      )}
-    </div>
+    <div
+      ref={placeholderRef}
+      className={`bg-muted animate-pulse ${className || ''}`}
+      style={style}
+      role="img"
+      aria-label={alt}
+    />
   );
 }

@@ -55,7 +55,7 @@ export default function CoverPhotoSelector({ photos, onSelectCover, onClose }: C
                   <QueuedImage
                     src={getPhotoUrl(photo)}
                     alt={photo.original_filename}
-                    className="w-full h-full group-hover:scale-105 transition-transform"
+                    className="w-full h-full object-cover group-hover:scale-105 transition-transform"
                     rootMargin="100px 0px"
                   />
                   {photo.isCover && (
