@@ -2,6 +2,7 @@
 
 import { X } from 'lucide-react';
 import { Button } from '@/components/ui/button';
+import QueuedImage from '@/components/photos/QueuedImage';
 import type { Photo } from '@memories/shared';
 
 interface PhotoWithCover extends Photo {
@@ -51,10 +52,11 @@ export default function CoverPhotoSelector({ photos, onSelectCover, onClose }: C
                     photo.isCover ? 'ring-2 ring-primary shadow-lg' : 'hover:shadow-md transition-shadow'
                   }`}
                 >
-                  <img
+                  <QueuedImage
                     src={getPhotoUrl(photo)}
                     alt={photo.original_filename}
-                    className="w-full h-full object-cover group-hover:scale-105 transition-transform"
+                    className="w-full h-full group-hover:scale-105 transition-transform"
+                    rootMargin="100px 0px"
                   />
                   {photo.isCover && (
                     <div className="absolute inset-0 bg-primary/20 flex items-center justify-center">

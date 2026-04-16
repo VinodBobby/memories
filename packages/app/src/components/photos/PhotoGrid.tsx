@@ -1,27 +1,30 @@
 'use client';
 
-import { useState, useMemo } from 'react';
+import { useState, useMemo, useRef, useEffect, useCallback } from 'react';
 import { Maximize2, Play, Trash2 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import FullscreenLightbox from '@/components/photos/FullscreenLightbox';
 import DeleteConfirmationModal from '@/components/common/DeleteConfirmationModal';
 import ErrorDialog from '@/components/common/ErrorDialog';
+import QueuedImage from '@/components/photos/QueuedImage';
 import type { Photo } from '@memories/shared';
 import { useRouter } from 'next/navigation';
+
+const BATCH_SIZE = 50;
 
 interface PhotoGridProps {
   photos: Photo[];
   galleryId?: string;
   coverPhotoId?: string | null;
-  currentUserId?: string; // Current viewer user id
-  galleryOwnerId?: string; // Gallery owner user id
-  userRole?: string | null; // Current user's role
+  currentUserId?: string;
+  galleryOwnerId?: string;
+  userRole?: string | null;
   onPhotoDeleted?: () => void;
 }
 
 interface PhotoWithSrc extends Photo {
-  src: string; // Thumbnail for grid view
-  fullSizeSrc: string; // Full-size for fullscreen
+  src: string;
+  fullSizeSrc: string;
   aspectRatio: number;
   isCover?: boolean;
 }
@@ -42,6 +45,8 @@ export default function PhotoGrid({
     photo: null,
   });
   const [error, setError] = useState<{ isOpen: boolean; message: string }>({ isOpen: false, message: '' });
+  const [visibleCount, setVisibleCount] = useState(BATCH_SIZE);
+  const sentinelRef = useRef<HTMLDivElement>(null);
   const router = useRouter();
 
   const imageServiceUrl = useMemo(
@@ -53,14 +58,12 @@ export default function PhotoGrid({
 
   const photosWithSrc: PhotoWithSrc[] = useMemo(() => {
     return photos.map((photo) => {
-      // Use thumbnail for grid view (much smaller file size)
       let thumbnailSrc = '';
       if (cdnUrl && photo.thumbnail_path) {
         thumbnailSrc = `${cdnUrl}/processed/${photo.thumbnail_path}`;
       } else if (photo.thumbnail_path) {
         thumbnailSrc = `${imageServiceUrl}/processed/${photo.thumbnail_path}`;
       } else if (photo.webp_path) {
-        // Fallback to webp if thumbnail not available
         thumbnailSrc = cdnUrl 
           ? `${cdnUrl}/processed/${photo.webp_path}`
           : `${imageServiceUrl}/processed/${photo.webp_path}`;
@@ -68,7 +71,6 @@ export default function PhotoGrid({
         thumbnailSrc = `${imageServiceUrl}/${photo.storage_path}`;
       }
 
-      // Full-size WebP for fullscreen view
       let fullSizeSrc = '';
       if (cdnUrl && photo.webp_path) {
         fullSizeSrc = `${cdnUrl}/processed/${photo.webp_path}`;
@@ -78,18 +80,45 @@ export default function PhotoGrid({
         fullSizeSrc = `${imageServiceUrl}/${photo.storage_path}`;
       }
 
-      // Calculate aspect ratio from width/height
       const aspectRatio = photo.width && photo.height ? photo.width / photo.height : 1;
 
       return {
         ...photo,
-        src: thumbnailSrc, // Use thumbnail for grid
-        fullSizeSrc, // Full-size for fullscreen
+        src: thumbnailSrc,
+        fullSizeSrc,
         aspectRatio,
         isCover: coverPhotoId ? photo.id === coverPhotoId : false,
       };
     });
   }, [photos, cdnUrl, imageServiceUrl, coverPhotoId]);
+
+  // Reset visible count when the photo list changes (new gallery loaded)
+  useEffect(() => {
+    setVisibleCount(BATCH_SIZE);
+  }, [photos]);
+
+  // Progressive rendering: observe a sentinel element at the bottom
+  // and load the next batch when the user scrolls near it
+  const loadMore = useCallback(() => {
+    setVisibleCount((prev) => Math.min(prev + BATCH_SIZE, photosWithSrc.length));
+  }, [photosWithSrc.length]);
+
+  useEffect(() => {
+    const sentinel = sentinelRef.current;
+    if (!sentinel) return;
+
+    const observer = new IntersectionObserver(
+      ([entry]) => {
+        if (entry.isIntersecting) {
+          loadMore();
+        }
+      },
+      { rootMargin: '600px 0px' }
+    );
+
+    observer.observe(sentinel);
+    return () => observer.disconnect();
+  }, [loadMore]);
 
   if (photos.length === 0) {
     return (
@@ -142,16 +171,11 @@ export default function PhotoGrid({
     }
   };
 
-  // Check if user can delete photo (creator or admin)
-  // Current user can delete their own photo; gallery owner can delete any photo in their gallery; admin can delete any
   const canDeletePhoto = (photo: Photo) => {
     if (!currentUserId) return false;
-    
     const isPhotoCreator = photo.user_id === currentUserId;
     const isGalleryOwner = !!galleryOwnerId && currentUserId === galleryOwnerId;
-    // User is admin (can delete any photo)
     const isAdmin = userRole === 'admin';
-    
     return isPhotoCreator || isGalleryOwner || isAdmin;
   };
 
@@ -159,24 +183,25 @@ export default function PhotoGrid({
     ? photosWithSrc.find((p) => p.id === lightboxPhoto.photoId)
     : null;
 
+  const visiblePhotos = photosWithSrc.slice(0, visibleCount);
+  const hasMore = visibleCount < photosWithSrc.length;
+
   return (
     <>
       <div className="columns-1 sm:columns-2 lg:columns-3 xl:columns-4 gap-4 space-y-4">
-        {photosWithSrc.map((photo) => (
+        {visiblePhotos.map((photo) => (
           <div
             key={photo.id}
             className="group relative break-inside-avoid overflow-hidden rounded-lg shadow-md hover:shadow-lg transition-shadow bg-muted"
           >
             <div className="relative w-full">
-              <img
+              <QueuedImage
                 src={photo.src || '/placeholder.svg'}
                 alt={photo.original_filename}
-                className="w-full h-auto object-cover group-hover:scale-105 transition-transform duration-300"
+                className="w-full h-auto group-hover:scale-105 transition-transform duration-300"
                 style={{
                   aspectRatio: photo.aspectRatio || 1,
                 }}
-                loading="lazy"
-                decoding="async"
               />
               {photo.isCover && (
                 <div className="absolute top-2 left-2 bg-primary text-primary-foreground text-xs font-semibold px-2 py-1 rounded">
@@ -223,11 +248,19 @@ export default function PhotoGrid({
         ))}
       </div>
 
+      {hasMore && (
+        <div ref={sentinelRef} className="w-full py-8 flex justify-center">
+          <p className="text-sm text-muted-foreground">
+            Showing {visibleCount} of {photosWithSrc.length} items
+          </p>
+        </div>
+      )}
+
       {lightboxPhoto && currentLightboxPhoto && (
         <FullscreenLightbox
           photos={photosWithSrc.map((p) => ({
             id: p.id,
-            src: p.fullSizeSrc || p.src, // Use full-size for fullscreen
+            src: p.fullSizeSrc || p.src,
             name: p.original_filename,
             isCover: p.isCover,
             aspectRatio: p.aspectRatio,
