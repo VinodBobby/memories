@@ -16,6 +16,7 @@ services:
       - PORT=${PORT:-8081}
       - UPLOAD_DIR=${UPLOAD_DIR:-/app/uploads}
       - PROCESSED_DIR=${PROCESSED_DIR:-/app/processed}
+      - VIDEO_DIR=${VIDEO_DIR:-/app/videos}
       - DATABASE_URL=${DATABASE_URL}
       - DATABASE_SERVICE_ROLE_KEY=${DATABASE_SERVICE_ROLE_KEY}
       - ALLOWED_ORIGINS=${ALLOWED_ORIGINS:-http://localhost:8080}

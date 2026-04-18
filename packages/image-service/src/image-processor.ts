@@ -5,6 +5,7 @@ import { createHash } from 'crypto';
 import { v4 as uuidv4 } from 'uuid';
 import type { ImageProcessingResult } from '@memories/shared';
 import { isRawFormat, convertRawToProcessable } from './raw-converter';
+import { sanitizeFilename } from './filename-utils';
 
 const THUMBNAIL_WIDTH = 300;
 const THUMBNAIL_HEIGHT = 300;
@@ -16,60 +17,6 @@ const MAX_WEBP_WIDTH = 1920; // Max width for full-size WebP to reduce file size
 const MAX_WEBP_HEIGHT = 1920; // Max height for full-size WebP
 const SMALL_IMAGE_THRESHOLD = 1920; // Images at or below this size keep full quality
 const SMALL_FILE_THRESHOLD_KB = 1024; // Files at or below 1MB keep full quality
-
-/**
- * Sanitizes a filename for NTFS compatibility and removes invalid UTF-8 characters.
- * This prevents filesystem corruption and encoding issues on NTFS drives.
- */
-function sanitizeFilename(filename: string): string {
-  // First, try to handle invalid UTF-8 by converting to valid UTF-8
-  // This handles cases where the filename contains invalid byte sequences
-  let sanitized: string;
-  try {
-    // Decode as UTF-8, replacing invalid sequences
-    sanitized = Buffer.from(filename, 'utf8').toString('utf8');
-  } catch {
-    // If that fails, try latin1 as fallback
-    try {
-      sanitized = Buffer.from(filename, 'latin1').toString('utf8');
-    } catch {
-      // Last resort: use the original and sanitize aggressively
-      sanitized = filename;
-    }
-  }
-
-  // Remove invalid UTF-8 replacement characters (ï¿½ = U+FFFD)
-  sanitized = sanitized.replace(/\uFFFD/g, '');
-
-  // Remove control characters (Unicode category Cc)
-  sanitized = sanitized.replace(/[\p{Cc}]/gu, '');
-
-  // Remove NTFS reserved characters (windows_names handles most, but be safe)
-  // These can cause issues even with windows_names option
-  sanitized = sanitized.replace(/[<>:"|?*]/g, '');
-
-  // Remove problematic characters that can cause encoding issues
-  // Single quotes and dollar signs can cause issues in some contexts
-  sanitized = sanitized.replace(/['$]/g, '_');
-
-  // Remove leading/trailing spaces and dots (NTFS doesn't allow these)
-  sanitized = sanitized.trim().replace(/^\.+|\.+$/g, '');
-
-  // Replace multiple consecutive spaces/underscores with single underscore
-  sanitized = sanitized.replace(/[\s_]+/g, '_');
-
-  // Ensure filename is not empty
-  if (!sanitized || sanitized.length === 0) {
-    sanitized = 'image';
-  }
-
-  // Limit length to prevent filesystem issues (NTFS max is 255, but be conservative)
-  if (sanitized.length > 200) {
-    sanitized = sanitized.substring(0, 200);
-  }
-
-  return sanitized;
-}
 
 export async function processImage(
   inputPath: string,

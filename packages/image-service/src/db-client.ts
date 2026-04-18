@@ -117,6 +117,21 @@ interface CreatePhotoRecordParams {
   metadata?: Record<string, unknown>;
 }
 
+interface CreateVideoRecordParams {
+  gallery_id: string;
+  user_id: string;
+  original_filename: string;
+  storage_path: string;
+  video_path: string;
+  thumbnail_path: string;
+  width: number;
+  height: number;
+  file_size: number;
+  mime_type: string;
+  duration: number;
+  metadata?: Record<string, unknown>;
+}
+
 export async function createPhotoRecord(
   params: CreatePhotoRecordParams
 ): Promise<Photo> {
@@ -191,5 +206,61 @@ export async function createPhotoRecord(
     throw new Error(`Failed to create photo record: ${errorMessage}`, {
       cause: error,
     });
+  }
+}
+
+export async function createVideoRecord(
+  params: CreateVideoRecordParams
+): Promise<Photo> {
+  const client = getClient();
+
+  console.log(`[DB Client] Inserting video record with schema: ${databaseSchema}`);
+
+  try {
+    const result = await client.rpc('insert_photo', {
+      p_gallery_id: params.gallery_id,
+      p_user_id: params.user_id,
+      p_original_filename: params.original_filename,
+      p_storage_path: params.storage_path,
+      p_webp_path: null,
+      p_thumbnail_path: params.thumbnail_path,
+      p_width: params.width,
+      p_height: params.height,
+      p_file_size: params.file_size,
+      p_mime_type: params.mime_type,
+      p_metadata: {
+        media_type: 'video',
+        duration: params.duration,
+        video_path: params.video_path,
+        ...(params.metadata || {}),
+      },
+    });
+
+    const rpcData = result.data;
+    const rpcError = result.error;
+
+    if (!rpcError && rpcData && Array.isArray(rpcData) && rpcData.length > 0) {
+      console.log('[DB Client] RPC insert_photo (video) succeeded');
+      return rpcData[0] as Photo;
+    }
+
+    if (rpcError) {
+      console.error('[DB Client] RPC insert_photo (video) failed:', {
+        message: rpcError.message,
+        code: rpcError.code,
+        details: rpcError.details,
+        hint: rpcError.hint,
+      });
+      throw new Error(`Failed to create video record via RPC: ${rpcError.message}`);
+    }
+
+    throw new Error('RPC insert_photo (video) returned no data');
+  } catch (error) {
+    if (error instanceof Error && error.message.startsWith('Failed to create video record')) {
+      throw error;
+    }
+    const errorMessage = error instanceof Error ? error.message : 'Unknown error';
+    console.error('[DB Client] Unexpected error in createVideoRecord:', errorMessage);
+    throw new Error(`Failed to create video record: ${errorMessage}`, { cause: error });
   }
 }

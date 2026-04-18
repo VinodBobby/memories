@@ -10,6 +10,8 @@ interface Photo {
   name: string;
   isCover?: boolean;
   aspectRatio?: number;
+  isVideo?: boolean;
+  videoSrc?: string;
 }
 
 interface FullscreenLightboxProps {
@@ -149,16 +151,17 @@ export default function FullscreenLightbox({
     };
   }, [onClose]);
 
-  // Autoplay effect
+  // Autoplay effect - skip videos during slideshow (they play on their own)
   useEffect(() => {
     if (!isAutoplay || photos.length === 0) return;
+    if (currentPhoto?.isVideo) return;
 
     const interval = setInterval(() => {
       setCurrentIndex((prev) => (prev + 1) % photos.length);
     }, 3000);
 
     return () => clearInterval(interval);
-  }, [isAutoplay, photos.length]);
+  }, [isAutoplay, photos.length, currentPhoto?.isVideo]);
 
   const handleNext = () => {
     setCurrentIndex((prev) => (prev + 1) % photos.length);
@@ -228,21 +231,36 @@ export default function FullscreenLightbox({
         <X className="w-6 h-6" />
       </Button>
 
-      {/* Main image */}
-      <div 
+      {/* Main media */}
+      <div
         className="absolute inset-0 flex items-center justify-center w-full h-full overflow-hidden"
       >
-        <img
-          src={currentPhoto.src || '/placeholder.svg'}
-          alt={currentPhoto.name}
-          className="object-contain"
-          style={{
-            width: '100vw',
-            height: '100vh',
-            objectFit: 'contain',
-          }}
-          draggable={false}
-        />
+        {currentPhoto.isVideo && currentPhoto.videoSrc ? (
+          <video
+            key={currentPhoto.id}
+            src={currentPhoto.videoSrc}
+            controls
+            autoPlay
+            className="object-contain"
+            style={{
+              width: '100vw',
+              height: '100vh',
+              objectFit: 'contain',
+            }}
+          />
+        ) : (
+          <img
+            src={currentPhoto.src || '/placeholder.svg'}
+            alt={currentPhoto.name}
+            className="object-contain"
+            style={{
+              width: '100vw',
+              height: '100vh',
+              objectFit: 'contain',
+            }}
+            draggable={false}
+          />
+        )}
       </div>
 
       {/* Photo info and controls - overlaying the image */}

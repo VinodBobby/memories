@@ -17,7 +17,7 @@ export const uploadPhotoSchema = z.object({
   gallery_id: z.string().uuid(),
   filename: z.string().min(1),
   file_size: z.number().positive(),
-  mime_type: z.string().regex(/^image\//),
+  mime_type: z.string().regex(/^(image|video)\//),
 });
 
 export const logVisitSchema = z.object({

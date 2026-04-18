@@ -7,7 +7,8 @@ import cors from 'cors';
 import path from 'path';
 import fs from 'fs/promises';
 import { processImage } from './image-processor';
-import { createPhotoRecord } from './db-client';
+import { processVideo, isVideoFile, SUPPORTED_VIDEO_MIMETYPES } from './video-processor';
+import { createPhotoRecord, createVideoRecord } from './db-client';
 import { RAW_EXTENSIONS } from './raw-converter';
 import { createConcurrencyLimiter } from './concurrency-limiter';
 
@@ -21,6 +22,9 @@ const UPLOAD_DIR = process.env.UPLOAD_DIR
 const PROCESSED_DIR = process.env.PROCESSED_DIR
   ? path.resolve(process.env.PROCESSED_DIR)
   : path.join(process.cwd(), 'processed');
+const VIDEO_DIR = process.env.VIDEO_DIR
+  ? path.resolve(process.env.VIDEO_DIR)
+  : path.join(process.cwd(), 'videos');
 
 const MAX_CONCURRENT = parseInt(process.env.MAX_CONCURRENT_IMAGE_REQUESTS || '50', 10);
 const MAX_QUEUED = parseInt(process.env.MAX_QUEUED_IMAGE_REQUESTS || '2000', 10);
@@ -39,6 +43,7 @@ async function ensureDirectories() {
   try {
     await fs.mkdir(UPLOAD_DIR, { recursive: true });
     await fs.mkdir(PROCESSED_DIR, { recursive: true });
+    await fs.mkdir(VIDEO_DIR, { recursive: true });
   } catch (error) {
     console.error('[Image Service] Failed to create directories:', error);
     throw error;
@@ -113,7 +118,7 @@ function authenticatePurgeRequest(req: express.Request, res: express.Response, n
   next();
 }
 
-const SUPPORTED_IMAGE_MIMETYPES = [
+const SUPPORTED_MIMETYPES = [
   'image/jpeg',
   'image/jpg',
   'image/png',
@@ -141,33 +146,35 @@ const SUPPORTED_IMAGE_MIMETYPES = [
   'image/x-adobe-dng',
   'image/x-raw',
   'application/octet-stream',
+  ...SUPPORTED_VIDEO_MIMETYPES,
 ];
 
 const upload = multer({
   dest: UPLOAD_DIR,
   limits: {
-    fileSize: 100 * 1024 * 1024,
+    fileSize: 500 * 1024 * 1024,
   },
   fileFilter: (req, file, cb) => {
-    if (file.mimetype && SUPPORTED_IMAGE_MIMETYPES.includes(file.mimetype.toLowerCase())) {
+    if (file.mimetype && SUPPORTED_MIMETYPES.includes(file.mimetype.toLowerCase())) {
       cb(null, true);
       return;
     }
-    
+
     const ext = file.originalname.toLowerCase().split('.').pop();
     const supportedExtensions = ['jpg', 'jpeg', 'png', 'gif', 'webp', 'bmp', 'tiff', 'tif', 'avif', 'heif', 'heic', 'heifs', 'heics', 'svg'];
-    
-    if (ext && (supportedExtensions.includes(ext) || RAW_EXTENSIONS.includes(ext as typeof RAW_EXTENSIONS[number]))) {
+    const videoExtensions = ['mp4', 'mov', 'webm', 'avi', 'mkv', 'm4v', 'wmv', 'flv', '3gp'];
+
+    if (ext && (supportedExtensions.includes(ext) || videoExtensions.includes(ext) || RAW_EXTENSIONS.includes(ext as typeof RAW_EXTENSIONS[number]))) {
       cb(null, true);
       return;
     }
-    
-    if (file.mimetype.startsWith('image/')) {
+
+    if (file.mimetype.startsWith('image/') || file.mimetype.startsWith('video/')) {
       cb(null, true);
       return;
     }
-    
-    cb(new Error(`Unsupported file type: ${file.mimetype}. Supported formats: JPG, PNG, GIF, WebP, BMP, TIFF, AVIF, HEIF/HEIC (including Live Photo sequences), SVG, RAW (CR2, CR3, NEF, ARW, RAF, ORF, RW2, PEF, DNG)`));
+
+    cb(new Error(`Unsupported file type: ${file.mimetype}. Supported formats: JPG, PNG, GIF, WebP, BMP, TIFF, AVIF, HEIF/HEIC, SVG, RAW (CR2, CR3, NEF, ARW, RAF, ORF, RW2, PEF, DNG), Video (MP4, MOV, WebM, AVI, MKV, M4V)`));
   },
 });
 
@@ -244,6 +251,7 @@ app.get('/health', async (req, res) => {
       const stats = await Promise.all([
         fs.stat(UPLOAD_DIR).catch(() => null),
         fs.stat(PROCESSED_DIR).catch(() => null),
+        fs.stat(VIDEO_DIR).catch(() => null),
       ]);
       health.checks.disk = stats.every((stat) => stat !== null) ? 'ok' : 'error';
     } catch {
@@ -280,30 +288,59 @@ app.post('/api/upload', upload.single('file'), async (req, res) => {
       return res.status(400).json({ error: 'Missing gallery_id or user_id' });
     }
 
-    const result = await processImage(
-      req.file.path,
-      req.file.originalname,
-      UPLOAD_DIR,
-      PROCESSED_DIR
-    );
+    const isVideo = isVideoFile(req.file.originalname, req.file.mimetype);
 
-    const photoRecord = await createPhotoRecord({
-      gallery_id,
-      user_id,
-      original_filename: req.file.originalname,
-      storage_path: result.original_path,
-      webp_path: result.webp_path,
-      thumbnail_path: result.thumbnail_path,
-      width: result.width,
-      height: result.height,
-      file_size: result.file_size,
-      mime_type: req.file.mimetype,
-    });
+    if (isVideo) {
+      const result = await processVideo(
+        req.file.path,
+        req.file.originalname,
+        VIDEO_DIR
+      );
 
-    res.json({
-      success: true,
-      photo: photoRecord,
-    });
+      const record = await createVideoRecord({
+        gallery_id,
+        user_id,
+        original_filename: req.file.originalname,
+        storage_path: result.original_path,
+        video_path: result.video_path,
+        thumbnail_path: result.thumbnail_path,
+        width: result.width,
+        height: result.height,
+        file_size: result.file_size,
+        mime_type: req.file.mimetype,
+        duration: result.duration,
+      });
+
+      res.json({
+        success: true,
+        photo: record,
+      });
+    } else {
+      const result = await processImage(
+        req.file.path,
+        req.file.originalname,
+        UPLOAD_DIR,
+        PROCESSED_DIR
+      );
+
+      const photoRecord = await createPhotoRecord({
+        gallery_id,
+        user_id,
+        original_filename: req.file.originalname,
+        storage_path: result.original_path,
+        webp_path: result.webp_path,
+        thumbnail_path: result.thumbnail_path,
+        width: result.width,
+        height: result.height,
+        file_size: result.file_size,
+        mime_type: req.file.mimetype,
+      });
+
+      res.json({
+        success: true,
+        photo: photoRecord,
+      });
+    }
   } catch (error) {
     console.error('Upload error:', error);
     if (req.file) {
@@ -542,6 +579,103 @@ app.use('/processed', async (req, res, next) => {
     res.status(500).json({
       error: 'Internal server error',
     });
+  }
+});
+
+// Video serving with HTTP Range support for streaming
+app.use('/videos', imageLimiter.middleware);
+
+app.use('/videos', async (req, res, next) => {
+  if (req.method === 'OPTIONS') {
+    res.setHeader('Access-Control-Allow-Origin', '*');
+    res.setHeader('Access-Control-Allow-Methods', 'GET, HEAD, OPTIONS');
+    res.setHeader('Access-Control-Allow-Headers', 'Content-Type, Range, If-None-Match, If-Modified-Since');
+    res.setHeader('Access-Control-Max-Age', '86400');
+    return res.status(204).end();
+  }
+
+  if (req.method !== 'GET' && req.method !== 'HEAD') {
+    return next();
+  }
+
+  try {
+    let requestedFile = (req.path || '').replace(/^\/+/, '');
+    if (!requestedFile) return next();
+
+    try {
+      requestedFile = decodeURIComponent(requestedFile);
+    } catch {
+      // Use as-is if decode fails
+    }
+
+    const filePath = path.join(VIDEO_DIR, requestedFile);
+    const resolvedPath = path.resolve(filePath);
+    const resolvedDir = path.resolve(VIDEO_DIR);
+    if (!resolvedPath.startsWith(resolvedDir)) {
+      return res.status(403).json({ error: 'Forbidden' });
+    }
+
+    let stats;
+    try {
+      stats = await fs.stat(resolvedPath);
+      if (!stats.isFile()) return res.status(404).json({ error: 'Not a file' });
+    } catch {
+      return res.status(404).json({ error: 'File not found' });
+    }
+
+    const ext = path.extname(resolvedPath).toLowerCase();
+    const videoContentTypes: Record<string, string> = {
+      '.mp4': 'video/mp4',
+      '.webm': 'video/webm',
+      '.mov': 'video/quicktime',
+      '.avi': 'video/x-msvideo',
+      '.mkv': 'video/x-matroska',
+      '.webp': 'image/webp',
+    };
+    const contentType = videoContentTypes[ext] || 'video/mp4';
+
+    // Thumbnails are webp images — serve without range logic
+    if (ext === '.webp') {
+      const etag = `"${stats.mtime.getTime()}-${stats.size}"`;
+      setProcessedAssetHeaders(res, contentType, stats, etag);
+      if (isConditionalRequestFresh(req, etag, stats.mtime)) {
+        return res.status(304).end();
+      }
+      return res.sendFile(resolvedPath);
+    }
+
+    // Range request support for video streaming
+    const range = req.headers.range;
+    if (range) {
+      const parts = range.replace(/bytes=/, '').split('-');
+      const start = parseInt(parts[0], 10);
+      const end = parts[1] ? parseInt(parts[1], 10) : stats.size - 1;
+      const chunkSize = end - start + 1;
+
+      res.setHeader('Access-Control-Allow-Origin', '*');
+      res.setHeader('Cross-Origin-Resource-Policy', 'cross-origin');
+      res.setHeader('Content-Range', `bytes ${start}-${end}/${stats.size}`);
+      res.setHeader('Accept-Ranges', 'bytes');
+      res.setHeader('Content-Length', chunkSize.toString());
+      res.setHeader('Content-Type', contentType);
+      res.setHeader('Cache-Control', PROCESSED_ASSET_CACHE_CONTROL);
+      res.status(206);
+
+      const { createReadStream } = await import('fs');
+      const stream = createReadStream(resolvedPath, { start, end });
+      stream.pipe(res);
+    } else {
+      res.setHeader('Access-Control-Allow-Origin', '*');
+      res.setHeader('Cross-Origin-Resource-Policy', 'cross-origin');
+      res.setHeader('Accept-Ranges', 'bytes');
+      res.setHeader('Content-Length', stats.size.toString());
+      res.setHeader('Content-Type', contentType);
+      res.setHeader('Cache-Control', PROCESSED_ASSET_CACHE_CONTROL);
+      res.sendFile(resolvedPath);
+    }
+  } catch (error) {
+    console.error('[Video Service] Error serving file:', error instanceof Error ? error.message : error);
+    res.status(500).json({ error: 'Internal server error' });
   }
 });
 

@@ -1,7 +1,7 @@
 'use client';
 
 import { useState, useMemo, useRef, useEffect, useCallback } from 'react';
-import { Maximize2, Play, Trash2 } from 'lucide-react';
+import { Maximize2, Play, Trash2, Film } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import FullscreenLightbox from '@/components/photos/FullscreenLightbox';
 import DeleteConfirmationModal from '@/components/common/DeleteConfirmationModal';
@@ -11,6 +11,12 @@ import type { Photo } from '@memories/shared';
 import { useRouter } from 'next/navigation';
 
 const BATCH_SIZE = 50;
+
+function formatDuration(seconds: number): string {
+  const mins = Math.floor(seconds / 60);
+  const secs = Math.floor(seconds % 60);
+  return `${mins}:${secs.toString().padStart(2, '0')}`;
+}
 
 interface PhotoGridProps {
   photos: Photo[];
@@ -27,6 +33,8 @@ interface PhotoWithSrc extends Photo {
   fullSizeSrc: string;
   aspectRatio: number;
   isCover?: boolean;
+  isVideo: boolean;
+  videoSrc?: string;
 }
 
 export default function PhotoGrid({
@@ -58,13 +66,18 @@ export default function PhotoGrid({
 
   const photosWithSrc: PhotoWithSrc[] = useMemo(() => {
     return photos.map((photo) => {
+      const isVideo = photo.media_type === 'video' ||
+        (photo.metadata as Record<string, unknown>)?.media_type === 'video' ||
+        photo.mime_type?.startsWith('video/');
+
       let thumbnailSrc = '';
+      const thumbBase = isVideo ? 'videos' : 'processed';
       if (cdnUrl && photo.thumbnail_path) {
-        thumbnailSrc = `${cdnUrl}/processed/${photo.thumbnail_path}`;
+        thumbnailSrc = `${cdnUrl}/${thumbBase}/${photo.thumbnail_path}`;
       } else if (photo.thumbnail_path) {
-        thumbnailSrc = `${imageServiceUrl}/processed/${photo.thumbnail_path}`;
+        thumbnailSrc = `${imageServiceUrl}/${thumbBase}/${photo.thumbnail_path}`;
       } else if (photo.webp_path) {
-        thumbnailSrc = cdnUrl 
+        thumbnailSrc = cdnUrl
           ? `${cdnUrl}/processed/${photo.webp_path}`
           : `${imageServiceUrl}/processed/${photo.webp_path}`;
       } else if (photo.storage_path) {
@@ -72,12 +85,24 @@ export default function PhotoGrid({
       }
 
       let fullSizeSrc = '';
-      if (cdnUrl && photo.webp_path) {
-        fullSizeSrc = `${cdnUrl}/processed/${photo.webp_path}`;
-      } else if (photo.webp_path) {
-        fullSizeSrc = `${imageServiceUrl}/processed/${photo.webp_path}`;
-      } else if (photo.storage_path) {
-        fullSizeSrc = `${imageServiceUrl}/${photo.storage_path}`;
+      if (!isVideo) {
+        if (cdnUrl && photo.webp_path) {
+          fullSizeSrc = `${cdnUrl}/processed/${photo.webp_path}`;
+        } else if (photo.webp_path) {
+          fullSizeSrc = `${imageServiceUrl}/processed/${photo.webp_path}`;
+        } else if (photo.storage_path) {
+          fullSizeSrc = `${imageServiceUrl}/${photo.storage_path}`;
+        }
+      }
+
+      let videoSrc: string | undefined;
+      if (isVideo) {
+        const videoPath = photo.video_path || (photo.metadata as Record<string, unknown>)?.video_path as string;
+        if (videoPath) {
+          videoSrc = cdnUrl
+            ? `${cdnUrl}/videos/${videoPath}`
+            : `${imageServiceUrl}/videos/${videoPath}`;
+        }
       }
 
       const aspectRatio = photo.width && photo.height ? photo.width / photo.height : 1;
@@ -88,6 +113,8 @@ export default function PhotoGrid({
         fullSizeSrc,
         aspectRatio,
         isCover: coverPhotoId ? photo.id === coverPhotoId : false,
+        isVideo,
+        videoSrc,
       };
     });
   }, [photos, cdnUrl, imageServiceUrl, coverPhotoId]);
@@ -208,6 +235,12 @@ export default function PhotoGrid({
                   Cover
                 </div>
               )}
+              {photo.isVideo && (
+                <div className="absolute top-2 right-2 bg-black/70 text-white text-xs font-medium px-2 py-1 rounded flex items-center gap-1">
+                  <Film className="w-3 h-3" />
+                  {photo.duration ? formatDuration(photo.duration) : 'Video'}
+                </div>
+              )}
               <div className="absolute inset-0 bg-black/0 group-hover:bg-black/30 transition-colors flex items-center justify-center gap-2 flex-wrap px-2">
                 <Button
                   size="icon"
@@ -264,6 +297,8 @@ export default function PhotoGrid({
             name: p.original_filename,
             isCover: p.isCover,
             aspectRatio: p.aspectRatio,
+            isVideo: p.isVideo,
+            videoSrc: p.videoSrc,
           }))}
           initialPhotoId={lightboxPhoto.photoId}
           onClose={() => setLightboxPhoto(null)}

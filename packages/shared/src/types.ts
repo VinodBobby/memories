@@ -20,6 +20,8 @@ export interface Gallery {
   deleted_at?: string;
 }
 
+export type MediaType = 'photo' | 'video';
+
 export interface Photo {
   id: string;
   gallery_id: string;
@@ -32,6 +34,9 @@ export interface Photo {
   height: number;
   file_size: number;
   mime_type: string;
+  media_type?: MediaType;
+  duration?: number;
+  video_path?: string;
   metadata?: Record<string, unknown>;
   is_deleted: boolean;
   created_at: string;
@@ -64,6 +69,16 @@ export interface ImageProcessingResult {
   width: number;
   height: number;
   file_size: number;
+}
+
+export interface VideoProcessingResult {
+  original_path: string;
+  video_path: string;
+  thumbnail_path: string;
+  width: number;
+  height: number;
+  file_size: number;
+  duration: number;
 }
 
 export interface CDNConfig {

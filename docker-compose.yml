@@ -13,6 +13,7 @@ services:
       # Use environment variables for directories, or default to /app paths
       - UPLOAD_DIR=${UPLOAD_DIR:-/app/uploads}
       - PROCESSED_DIR=${PROCESSED_DIR:-/app/processed}
+      - VIDEO_DIR=${VIDEO_DIR:-/app/videos}
       - DATABASE_URL=${DATABASE_URL}
       - DATABASE_SERVICE_ROLE_KEY=${DATABASE_SERVICE_ROLE_KEY}
       - ALLOWED_ORIGINS=${ALLOWED_ORIGINS:-http://localhost:8080}
@@ -21,6 +22,7 @@ services:
       # Example: UPLOAD_VOLUME=/mnt/external-drive/uploads PROCESSED_VOLUME=/mnt/external-drive/processed
       - ${UPLOAD_VOLUME:-./packages/image-service/uploads}:${UPLOAD_DIR:-/app/uploads}
       - ${PROCESSED_VOLUME:-./packages/image-service/processed}:${PROCESSED_DIR:-/app/processed}
+      - ${VIDEO_VOLUME:-./packages/image-service/videos}:${VIDEO_DIR:-/app/videos}
     restart: unless-stopped
     # Resource limits and reservations
     # Minimum: 1GB RAM, 1 CPU (for standard images only, no RAW)
