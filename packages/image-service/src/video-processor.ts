@@ -11,6 +11,8 @@ const THUMBNAIL_HEIGHT = 300;
 
 export const SUPPORTED_VIDEO_EXTENSIONS = [
   'mp4', 'mov', 'webm', 'avi', 'mkv', 'm4v', 'wmv', 'flv', '3gp',
+  'mts', 'm2ts', 'ts', 'mpg', 'mpeg', 'ogv', 'vob', 'asf', 'f4v',
+  '3g2', 'mxf', 'divx', 'rm', 'rmvb',
 ] as const;
 
 export const SUPPORTED_VIDEO_MIMETYPES = [
@@ -23,6 +25,18 @@ export const SUPPORTED_VIDEO_MIMETYPES = [
   'video/x-ms-wmv',
   'video/x-flv',
   'video/3gpp',
+  'video/3gpp2',
+  'video/mp2t',
+  'video/mpeg',
+  'video/ogg',
+  'video/dvd',
+  'video/x-ms-asf',
+  'video/x-f4v',
+  'video/x-msvideo',
+  'video/mxf',
+  'video/divx',
+  'video/vnd.rn-realvideo',
+  'application/vnd.rn-realmedia',
 ];
 
 export function isVideoFile(filename: string, mimetype?: string): boolean {
@@ -62,6 +76,28 @@ async function getVideoMetadata(inputPath: string): Promise<VideoMetadata> {
   };
 }
 
+async function isH264Aac(inputPath: string): Promise<boolean> {
+  try {
+    const { stdout } = await execa('ffprobe', [
+      '-v', 'quiet',
+      '-print_format', 'json',
+      '-show_streams',
+      inputPath,
+    ], { timeout: 15_000 });
+
+    const probe = JSON.parse(stdout);
+    const streams = probe.streams || [];
+    const video = streams.find((s: { codec_type: string }) => s.codec_type === 'video');
+    const audio = streams.find((s: { codec_type: string }) => s.codec_type === 'audio');
+
+    const videoOk = video?.codec_name === 'h264';
+    const audioOk = !audio || audio.codec_name === 'aac';
+    return videoOk && audioOk;
+  } catch {
+    return false;
+  }
+}
+
 export async function processVideo(
   inputPath: string,
   originalFilename: string,
@@ -85,10 +121,9 @@ export async function processVideo(
 
   // Transcode to MP4 (H.264 + AAC) with faststart for streaming
   const mp4Path = path.join(videoDir, `${fileId}-${baseName}.mp4`);
-  const isAlreadyMp4 = ext.toLowerCase() === '.mp4';
+  const canStreamCopy = await isH264Aac(inputPath);
 
-  if (isAlreadyMp4) {
-    // For MP4 input, just ensure moov atom is at the start for streaming
+  if (canStreamCopy) {
     await execa('ffmpeg', [
       '-i', inputPath,
       '-c', 'copy',

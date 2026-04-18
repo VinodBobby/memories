@@ -34,7 +34,7 @@ export default function PhotoUploadArea({ galleryId, onPhotosAdded, onCancel }: 
       return true;
     }
     const rawExtensions = ['.cr2', '.cr3', '.nef', '.arw', '.raf', '.orf', '.rw2', '.pef', '.dng', '.raw'];
-    const videoExtensions = ['.mp4', '.mov', '.webm', '.avi', '.mkv', '.m4v', '.wmv', '.flv', '.3gp'];
+    const videoExtensions = ['.mp4', '.mov', '.webm', '.avi', '.mkv', '.m4v', '.wmv', '.flv', '.3gp', '.mts', '.m2ts', '.ts', '.mpg', '.mpeg', '.ogv', '.vob', '.asf', '.f4v', '.3g2', '.mxf', '.divx', '.rm', '.rmvb'];
     const fileName = file.name.toLowerCase();
     return rawExtensions.some(ext => fileName.endsWith(ext)) ||
       videoExtensions.some(ext => fileName.endsWith(ext));

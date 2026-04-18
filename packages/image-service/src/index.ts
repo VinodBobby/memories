@@ -162,7 +162,7 @@ const upload = multer({
 
     const ext = file.originalname.toLowerCase().split('.').pop();
     const supportedExtensions = ['jpg', 'jpeg', 'png', 'gif', 'webp', 'bmp', 'tiff', 'tif', 'avif', 'heif', 'heic', 'heifs', 'heics', 'svg'];
-    const videoExtensions = ['mp4', 'mov', 'webm', 'avi', 'mkv', 'm4v', 'wmv', 'flv', '3gp'];
+    const videoExtensions = ['mp4', 'mov', 'webm', 'avi', 'mkv', 'm4v', 'wmv', 'flv', '3gp', 'mts', 'm2ts', 'ts', 'mpg', 'mpeg', 'ogv', 'vob', 'asf', 'f4v', '3g2', 'mxf', 'divx', 'rm', 'rmvb'];
 
     if (ext && (supportedExtensions.includes(ext) || videoExtensions.includes(ext) || RAW_EXTENSIONS.includes(ext as typeof RAW_EXTENSIONS[number]))) {
       cb(null, true);
