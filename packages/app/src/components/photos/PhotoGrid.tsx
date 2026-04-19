@@ -106,6 +106,7 @@ export default function PhotoGrid({
       }
 
       const aspectRatio = photo.width && photo.height ? photo.width / photo.height : 1;
+      const duration = photo.duration || (photo.metadata as Record<string, unknown>)?.duration as number | undefined;
 
       return {
         ...photo,
@@ -115,6 +116,7 @@ export default function PhotoGrid({
         isCover: coverPhotoId ? photo.id === coverPhotoId : false,
         isVideo,
         videoSrc,
+        duration,
       };
     });
   }, [photos, cdnUrl, imageServiceUrl, coverPhotoId]);

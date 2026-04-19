@@ -353,10 +353,10 @@ export default async function GalleryPage({
   }
 
   // Order photos by created_at ascending (oldest first)
-  // Select only needed columns (exclude metadata JSONB to reduce payload size)
+  // Include metadata column — video records store media_type, video_path, and duration there
   const { data: photos, error: photosError } = await dataClient
     .from('photos')
-    .select('id, gallery_id, user_id, original_filename, storage_path, webp_path, thumbnail_path, width, height, file_size, mime_type, is_deleted, created_at, updated_at, deleted_at')
+    .select('id, gallery_id, user_id, original_filename, storage_path, webp_path, thumbnail_path, width, height, file_size, mime_type, metadata, is_deleted, created_at, updated_at, deleted_at')
     .eq('gallery_id', id)
     .eq('is_deleted', false)
     .order('created_at', { ascending: true });
