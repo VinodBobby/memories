@@ -327,24 +327,24 @@ export default function PhotoUploadArea({ galleryId, onPhotosAdded, onCancel, an
                 )}
 
                 {tracked.status === 'uploading' && (
-                  <div className="absolute inset-0 bg-black/40 rounded-lg flex flex-col items-center justify-center">
+                  <div className="absolute inset-0 bg-black/50 rounded-lg flex flex-col items-center justify-center">
                     <Loader2 className="w-5 h-5 text-white animate-spin" />
                     <span className="text-xs text-white mt-1">{tracked.progress}%</span>
                   </div>
                 )}
                 {tracked.status === 'done' && (
-                  <div className="absolute inset-0 bg-black/30 rounded-lg flex items-center justify-center">
-                    <CheckCircle className="w-6 h-6 text-green-400" />
+                  <div className="absolute inset-0 bg-black/50 rounded-lg flex items-center justify-center">
+                    <CheckCircle className="w-6 h-6 text-green-500" />
                   </div>
                 )}
                 {tracked.status === 'error' && (
-                  <div className="absolute inset-0 bg-black/40 rounded-lg flex flex-col items-center justify-center">
+                  <div className="absolute inset-0 bg-black/50 rounded-lg flex flex-col items-center justify-center">
                     {tracked.retryable ? (
-                      <RotateCcw className="w-5 h-5 text-yellow-400" />
+                      <RotateCcw className="w-5 h-5 text-amber-400" />
                     ) : (
-                      <AlertCircle className="w-5 h-5 text-red-400" />
+                      <AlertCircle className="w-5 h-5 text-red-500" />
                     )}
-                    <span className="text-xs text-red-300 mt-1 px-1 text-center line-clamp-2">{tracked.error}</span>
+                    <span className="text-xs text-red-100 font-medium mt-1 px-1 text-center line-clamp-2">{tracked.error}</span>
                   </div>
                 )}
 

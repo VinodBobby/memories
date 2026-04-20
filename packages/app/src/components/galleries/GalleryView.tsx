@@ -230,7 +230,7 @@ export default function GalleryView({ gallery, photos: initialPhotos, userId, in
                     >
                       {allowPublicUpload ? (
                         <>
-                          <Globe className="w-4 h-4 text-green-500" />
+                          <Globe className="w-4 h-4 text-green-600" />
                           <span>Public Uploads <span className="text-green-600 font-medium">On</span></span>
                         </>
                       ) : (
