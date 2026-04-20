@@ -49,17 +49,24 @@ export async function GET(request: NextRequest) {
       return response;
     }
 
-    // Fetch all photos for all galleries in a single query
-    // Already optimized: only selects needed columns (no metadata JSONB)
-    const { data: allPhotos, error: photosError } = await auth
-      .from('photos')
-      .select('id, gallery_id, webp_path, thumbnail_path, storage_path, created_at')
-      .in('gallery_id', galleryIds)
-      .eq('is_deleted', false)
-      .order('created_at', { ascending: true });
+    // Fetch all photos for all galleries in batches to avoid Supabase's default 1000-row limit
+    let allPhotos: any[] = [];
+    const batchSize = 500;
+    for (let i = 0; i < galleryIds.length; i += batchSize) {
+      const batch = galleryIds.slice(i, i + batchSize);
+      const { data: batchPhotos, error: batchError } = await auth
+        .from('photos')
+        .select('id, gallery_id, webp_path, thumbnail_path, storage_path, mime_type, created_at')
+        .in('gallery_id', batch)
+        .eq('is_deleted', false)
+        .order('created_at', { ascending: true })
+        .limit(10000);
 
-    if (photosError) {
-      console.error('[Galleries API] Error fetching photos:', photosError);
+      if (batchError) {
+        console.error('[Galleries API] Error fetching photos batch:', batchError);
+      } else {
+        allPhotos = allPhotos.concat(batchPhotos || []);
+      }
     }
 
     // Group photos by gallery_id and calculate counts/cover photos
@@ -67,29 +74,53 @@ export async function GET(request: NextRequest) {
     const countMap = new Map<string, number>();
     const coverMap = new Map<string, any>();
 
-    (allPhotos || []).forEach((photo: any) => {
+    allPhotos.forEach((photo: any) => {
       const galleryId = photo.gallery_id;
-      
-      // Initialize array if not exists
       if (!photosByGallery.has(galleryId)) {
         photosByGallery.set(galleryId, []);
       }
-      
       photosByGallery.get(galleryId)!.push(photo);
     });
 
-    // Calculate counts and get cover photos (first photo by created_at)
+    // Build a lookup of explicit cover_photo_id from gallery data
+    const explicitCoverIds = new Map<string, string>();
+    (galleries || []).forEach((g: any) => {
+      if (g.cover_photo_id) {
+        explicitCoverIds.set(g.id, g.cover_photo_id);
+      }
+    });
+
     photosByGallery.forEach((photos, galleryId) => {
       countMap.set(galleryId, photos.length);
-      // Cover photo is the first one (already sorted by created_at ascending)
-      if (photos.length > 0) {
+
+      const isImage = (p: any) => !p.mime_type || !p.mime_type.startsWith('video/');
+
+      // 1. Use explicit cover_photo_id if set and it's an image
+      const explicitId = explicitCoverIds.get(galleryId);
+      if (explicitId) {
+        const explicit = photos.find((p: any) => p.id === explicitId);
+        if (explicit && isImage(explicit)) {
+          coverMap.set(galleryId, {
+            id: explicit.id,
+            webp_path: explicit.webp_path,
+            thumbnail_path: explicit.thumbnail_path,
+            storage_path: explicit.storage_path,
+          });
+          return;
+        }
+      }
+
+      // 2. Fall back to first image (skip videos)
+      const firstImage = photos.find(isImage);
+      if (firstImage) {
         coverMap.set(galleryId, {
-          id: photos[0].id,
-          webp_path: photos[0].webp_path,
-          thumbnail_path: photos[0].thumbnail_path,
-          storage_path: photos[0].storage_path,
+          id: firstImage.id,
+          webp_path: firstImage.webp_path,
+          thumbnail_path: firstImage.thumbnail_path,
+          storage_path: firstImage.storage_path,
         });
       }
+      // 3. If only videos, coverMap stays empty → frontend shows gallery name text
     });
 
     // Combine galleries with photo counts and cover photos
