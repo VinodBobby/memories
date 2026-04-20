@@ -130,19 +130,19 @@ export async function processVideo(
       '-movflags', '+faststart',
       '-y',
       mp4Path,
-    ], { timeout: 300_000 });
+    ], { timeout: 600_000 });
   } else {
     await execa('ffmpeg', [
       '-i', inputPath,
       '-c:v', 'libx264',
-      '-preset', 'medium',
+      '-preset', 'veryfast',
       '-crf', '23',
       '-c:a', 'aac',
       '-b:a', '128k',
       '-movflags', '+faststart',
       '-y',
       mp4Path,
-    ], { timeout: 300_000 });
+    ], { timeout: 1_800_000 });
   }
 
   // Generate thumbnail from video (frame at 1 second or 10% of duration)
