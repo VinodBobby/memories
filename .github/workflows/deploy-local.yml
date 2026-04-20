@@ -255,115 +255,31 @@ jobs:
           set -e  # Re-enable exit on error
 
       - name: Create storage directories on USB drive
-        timeout-minutes: 3
+        timeout-minutes: 2
+        env:
+          UPLOAD_VOLUME_SECRET: ${{ secrets.UPLOAD_VOLUME }}
+          UPLOAD_VOLUME_VAR: ${{ vars.UPLOAD_VOLUME }}
+          PROCESSED_VOLUME_SECRET: ${{ secrets.PROCESSED_VOLUME }}
+          PROCESSED_VOLUME_VAR: ${{ vars.PROCESSED_VOLUME }}
+          VIDEO_VOLUME_SECRET: ${{ secrets.VIDEO_VOLUME }}
+          VIDEO_VOLUME_VAR: ${{ vars.VIDEO_VOLUME }}
         run: |
-          set +e  # Don't exit on error, we'll handle errors manually
+          export UPLOAD_VOLUME="${UPLOAD_VOLUME_SECRET:-${UPLOAD_VOLUME_VAR:-/media/usbdrive/memories/uploads}}"
+          export PROCESSED_VOLUME="${PROCESSED_VOLUME_SECRET:-${PROCESSED_VOLUME_VAR:-/media/usbdrive/memories/processed}}"
+          export VIDEO_VOLUME="${VIDEO_VOLUME_SECRET:-${VIDEO_VOLUME_VAR:-/media/usbdrive/memories/videos}}"
 
-          # NTFS safety: We only modify directories, not files, to avoid filesystem corruption
-          # NTFS integrity is maintained by:
-          # 1. Using ntfs-3g with proper mount options (verified in previous step)
-          # 2. Only creating/modifying directories (not recursive operations on existing files)
-          # 3. Avoiding recursive chmod/chown on existing files
+          # Reuse the shared mount guard instead of duplicating slow NTFS/FUSE checks inline.
+          bash ./scripts/ensure-storage-mounted.sh
 
-          # Test if we can access the USB drive (with timeout)
-          if ! timeout 5 test -r /media/usbdrive 2>/dev/null; then
-            echo "::error::Cannot read USB drive at /media/usbdrive (operation timed out or failed)"
-            echo "The drive may not be properly mounted or accessible"
+          if ! sudo install -d -m 755 "$VIDEO_VOLUME"; then
+            echo "::error::Failed to create video storage directory: $VIDEO_VOLUME"
             exit 1
           fi
 
-          # Create base memories directory first (with timeout)
-          if ! timeout 10 sudo mkdir -p /media/usbdrive/memories 2>/dev/null; then
-            echo "::error::Failed to create /media/usbdrive/memories directory (operation timed out)"
-            exit 1
-          fi
-
-          # Test if the memories directory is accessible before proceeding (with timeout)
-          if ! timeout 5 test -r /media/usbdrive/memories 2>/dev/null; then
-            echo "::error::Cannot read /media/usbdrive/memories directory (operation timed out)"
-            exit 1
-          fi
-
-          # Check if directories already exist (with timeout)
-          UPLOADS_EXISTED=false
-          PROCESSED_EXISTED=false
-          if timeout 5 [ -d "/media/usbdrive/memories/uploads" ] 2>/dev/null; then
-            UPLOADS_EXISTED=true
-          fi
-          if timeout 5 [ -d "/media/usbdrive/memories/processed" ] 2>/dev/null; then
-            PROCESSED_EXISTED=true
-          fi
-
-          # Create subdirectories (mkdir -p is idempotent, won't fail if they exist)
-          timeout 10 sudo mkdir -p /media/usbdrive/memories/uploads 2>/dev/null || {
-            echo "::warning::Failed to create uploads directory (may have timed out), continuing..."
-          }
-          timeout 10 sudo mkdir -p /media/usbdrive/memories/processed 2>/dev/null || {
-            echo "::warning::Failed to create processed directory (may have timed out), continuing..."
-          }
-          timeout 10 sudo mkdir -p /media/usbdrive/memories/videos 2>/dev/null || {
-            echo "::warning::Failed to create videos directory (may have timed out), continuing..."
-          }
-
-          # Only set permissions on directories (not recursively on existing files)
-          # NTFS safety: We avoid recursive operations to prevent filesystem corruption
-          # Directory permissions are set via mount options (uid/gid/umask), but we set
-          # them here as a fallback for newly created directories only
-          if timeout 5 [ -d "/media/usbdrive/memories" ] 2>/dev/null && timeout 5 test -r /media/usbdrive/memories 2>/dev/null; then
-            # Set permissions only on the directories we need (not recursive on all files)
-            # This is safe for NTFS as we're only touching directories, not existing files
-            timeout 5 sudo chmod 755 /media/usbdrive/memories 2>/dev/null || true
-            if timeout 5 [ -d "/media/usbdrive/memories/uploads" ] 2>/dev/null; then
-              timeout 5 sudo chmod 755 /media/usbdrive/memories/uploads 2>/dev/null || true
-            fi
-            if timeout 5 [ -d "/media/usbdrive/memories/processed" ] 2>/dev/null; then
-              timeout 5 sudo chmod 755 /media/usbdrive/memories/processed 2>/dev/null || true
-            fi
-            if timeout 5 [ -d "/media/usbdrive/memories/videos" ] 2>/dev/null; then
-              timeout 5 sudo chmod 755 /media/usbdrive/memories/videos 2>/dev/null || true
-            fi
-
-            # Try to set ownership only on the directories (not recursive)
-            # NTFS: Ownership is primarily controlled by mount options (uid/gid)
-            # This is a fallback for newly created directories only
-            if [ -n "$USER" ] && id "$USER" >/dev/null 2>&1; then
-              timeout 5 sudo chown "$USER:$USER" /media/usbdrive/memories 2>/dev/null || true
-              if timeout 5 [ -d "/media/usbdrive/memories/uploads" ] 2>/dev/null; then
-                timeout 5 sudo chown "$USER:$USER" /media/usbdrive/memories/uploads 2>/dev/null || true
-              fi
-              if timeout 5 [ -d "/media/usbdrive/memories/processed" ] 2>/dev/null; then
-                timeout 5 sudo chown "$USER:$USER" /media/usbdrive/memories/processed 2>/dev/null || true
-              fi
-              if timeout 5 [ -d "/media/usbdrive/memories/videos" ] 2>/dev/null; then
-                timeout 5 sudo chown "$USER:$USER" /media/usbdrive/memories/videos 2>/dev/null || true
-              fi
-            fi
-          else
-            echo "::warning::Cannot set permissions - directory not accessible or operation timed out"
-          fi
-
-          # Report status accurately
-          if [ "$UPLOADS_EXISTED" = true ] && [ "$PROCESSED_EXISTED" = true ]; then
-            echo "✅ Storage directories verified (already existed):"
-          else
-            echo "✅ Storage directories ensured:"
-          fi
-          # List directory contents, skipping the "total" line which shows disk blocks, not folder count (with timeout)
-          timeout 10 ls -la /media/usbdrive/memories/ 2>/dev/null | grep -v "^total" || echo "⚠️  Cannot list directory contents (operation timed out or failed)"
-
-          # Verify write access (skip if directory doesn't exist, with timeout)
-          if timeout 5 [ -d "/media/usbdrive/memories" ] 2>/dev/null && timeout 5 test -w /media/usbdrive/memories 2>/dev/null; then
-            if timeout 5 touch /media/usbdrive/memories/.test-write 2>/dev/null; then
-              timeout 5 rm -f /media/usbdrive/memories/.test-write 2>/dev/null
-              echo "✅ Write access verified"
-            else
-              echo "⚠️  Write access test failed or timed out (may need sudo for Docker)"
-            fi
-          else
-            echo "⚠️  Cannot verify write access - directory may not be writable or operation timed out"
-          fi
-
-          set -e  # Re-enable exit on error
+          echo "✅ Storage directories ensured:"
+          echo "  uploads: $UPLOAD_VOLUME"
+          echo "  processed: $PROCESSED_VOLUME"
+          echo "  videos: $VIDEO_VOLUME"
 
       - name: Stop existing containers
         run: docker compose -f docker-compose.yml -f docker-compose.prod.yml down || true
