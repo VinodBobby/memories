@@ -84,23 +84,37 @@ export async function GET(request: NextRequest) {
 
     const photoClient = createServiceRoleClient() ?? auth;
 
-    // Fetch all photos for all galleries in batches to avoid Supabase's default 1000-row limit
+    // Fetch all photos for all galleries in batches and page through each batch.
+    // A single `.limit(10000)` can still truncate older/later galleries when the
+    // workspace has more than 10k media rows overall.
     let allPhotos: any[] = [];
-    const batchSize = 500;
-    for (let i = 0; i < galleryIds.length; i += batchSize) {
-      const batch = galleryIds.slice(i, i + batchSize);
-      const { data: batchPhotos, error: batchError } = await photoClient
-        .from('photos')
-        .select('id, gallery_id, webp_path, thumbnail_path, storage_path, mime_type, created_at')
-        .in('gallery_id', batch)
-        .eq('is_deleted', false)
-        .order('created_at', { ascending: true })
-        .limit(10000);
+    const galleryBatchSize = 500;
+    const photoPageSize = 1000;
+    for (let i = 0; i < galleryIds.length; i += galleryBatchSize) {
+      const batch = galleryIds.slice(i, i + galleryBatchSize);
+      let from = 0;
 
-      if (batchError) {
-        console.error('[Galleries API] Error fetching photos batch:', batchError);
-      } else {
+      for (;;) {
+        const { data: batchPhotos, error: batchError } = await photoClient
+          .from('photos')
+          .select('id, gallery_id, webp_path, thumbnail_path, storage_path, mime_type, created_at')
+          .in('gallery_id', batch)
+          .eq('is_deleted', false)
+          .order('created_at', { ascending: true })
+          .range(from, from + photoPageSize - 1);
+
+        if (batchError) {
+          console.error('[Galleries API] Error fetching photos batch:', batchError);
+          break;
+        }
+
         allPhotos = allPhotos.concat(batchPhotos || []);
+
+        if (!batchPhotos || batchPhotos.length < photoPageSize) {
+          break;
+        }
+
+        from += photoPageSize;
       }
     }
 
@@ -222,4 +236,3 @@ export async function POST(request: NextRequest) {
     );
   }
 }
-

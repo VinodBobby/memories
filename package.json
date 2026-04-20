@@ -17,6 +17,8 @@
     "image-service:dev": "pnpm --filter image-service dev",
     "image-service:build": "pnpm --filter image-service build",
     "image-service:start": "pnpm --filter image-service start",
+    "gallery:reconcile": "node scripts/reconcile-gallery-metadata.js --apply",
+    "gallery:reconcile:check": "node scripts/reconcile-gallery-metadata.js",
     "kill:ports": "lsof -ti:8080 | xargs kill -9 2>/dev/null; lsof -ti:8081 | xargs kill -9 2>/dev/null; echo 'Ports 8080 and 8081 freed'"
   },
   "devDependencies": {
