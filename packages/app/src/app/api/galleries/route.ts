@@ -1,6 +1,39 @@
+import { createClient } from '@supabase/supabase-js';
 import { NextRequest, NextResponse } from 'next/server';
 import { createAuthServer } from '@/lib/auth/server';
 import { isAdmin } from '@/lib/auth/roles';
+
+const databaseSchema = process.env.NEXT_PUBLIC_DATABASE_SCHEMA || 'api';
+
+function createServiceRoleClient() {
+  const databaseUrl = process.env.NEXT_PUBLIC_DATABASE_URL;
+  const serviceRoleKey = process.env.DATABASE_SERVICE_ROLE_KEY;
+
+  if (!databaseUrl || !serviceRoleKey) {
+    return null;
+  }
+
+  try {
+    return createClient(databaseUrl, serviceRoleKey, {
+      db: {
+        schema: databaseSchema,
+      },
+      auth: {
+        autoRefreshToken: false,
+        persistSession: false,
+      },
+      global: {
+        headers: {
+          'Content-Profile': databaseSchema,
+          'Accept-Profile': databaseSchema,
+        },
+      },
+    });
+  } catch (error) {
+    console.error('[Galleries API] Failed to create service role client:', error);
+    return null;
+  }
+}
 
 export async function GET(request: NextRequest) {
   try {
@@ -45,16 +78,18 @@ export async function GET(request: NextRequest) {
     
     if (galleryIds.length === 0) {
       const response = NextResponse.json({ galleries: [] });
-      response.headers.set('Cache-Control', 'private, max-age=30, stale-while-revalidate=60');
+      response.headers.set('Cache-Control', 'no-store');
       return response;
     }
+
+    const photoClient = createServiceRoleClient() ?? auth;
 
     // Fetch all photos for all galleries in batches to avoid Supabase's default 1000-row limit
     let allPhotos: any[] = [];
     const batchSize = 500;
     for (let i = 0; i < galleryIds.length; i += batchSize) {
       const batch = galleryIds.slice(i, i + batchSize);
-      const { data: batchPhotos, error: batchError } = await auth
+      const { data: batchPhotos, error: batchError } = await photoClient
         .from('photos')
         .select('id, gallery_id, webp_path, thumbnail_path, storage_path, mime_type, created_at')
         .in('gallery_id', batch)
@@ -130,9 +165,9 @@ export async function GET(request: NextRequest) {
       coverPhoto: coverMap.get(gallery.id) || null,
     }));
 
-    // Add caching headers for better performance
+    // The gallery list should reflect fresh media counts/covers immediately.
     const response = NextResponse.json({ galleries: galleriesWithDetails || [] });
-    response.headers.set('Cache-Control', 'private, max-age=30, stale-while-revalidate=60');
+    response.headers.set('Cache-Control', 'no-store');
     
     return response;
   } catch (error) {
@@ -187,5 +222,4 @@ export async function POST(request: NextRequest) {
     );
   }
 }
-
 
