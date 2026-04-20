@@ -1,7 +1,7 @@
 'use client';
 
-import { useState } from 'react';
-import { Upload, X, Film } from 'lucide-react';
+import { useState, useRef, useCallback } from 'react';
+import { Upload, X, Film, CheckCircle, AlertCircle, Loader2, RotateCcw } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent } from '@/components/ui/card';
 import { useAuth } from '@/hooks/useAuth';
@@ -12,11 +12,58 @@ interface PhotoUploadAreaProps {
   onCancel?: () => void;
 }
 
+type FileStatus = 'pending' | 'uploading' | 'done' | 'error';
+
+interface TrackedFile {
+  file: File;
+  status: FileStatus;
+  progress: number;
+  error?: string;
+  retryable: boolean;
+}
+
+const MAX_CONCURRENT_UPLOADS = 3;
+const MAX_RETRIES = 2;
+
+class UploadError extends Error {
+  constructor(
+    message: string,
+    public readonly retryable: boolean,
+    public readonly retryAfterMs?: number
+  ) {
+    super(message);
+  }
+}
+
+function classifyXhrError(xhr: XMLHttpRequest): UploadError {
+  let msg = 'Upload failed';
+  try {
+    const body = JSON.parse(xhr.responseText);
+    msg = body.error || msg;
+  } catch {}
+
+  const status = xhr.status;
+
+  // 503/502/504 — server is busy or temporarily down, retry
+  if (status === 503 || status === 502 || status === 504) {
+    const retryAfter = parseInt(xhr.getResponseHeader('Retry-After') || '5', 10);
+    return new UploadError(msg, true, retryAfter * 1000);
+  }
+
+  // 4xx — client error (bad file, too large, unsupported format), don't retry
+  if (status >= 400 && status < 500) {
+    return new UploadError(msg, false);
+  }
+
+  // 500 — processing failed (corrupt file, ffmpeg crash), don't retry
+  return new UploadError(msg, false);
+}
+
 export default function PhotoUploadArea({ galleryId, onPhotosAdded, onCancel }: PhotoUploadAreaProps) {
   const [isDragActive, setIsDragActive] = useState(false);
-  const [selectedFiles, setSelectedFiles] = useState<File[]>([]);
+  const [trackedFiles, setTrackedFiles] = useState<TrackedFile[]>([]);
   const [uploading, setUploading] = useState(false);
-  const [error, setError] = useState<string | null>(null);
+  const abortRef = useRef(false);
   const auth = useAuth();
 
   const handleDrag = (e: React.DragEvent) => {
@@ -40,80 +87,156 @@ export default function PhotoUploadArea({ galleryId, onPhotosAdded, onCancel }: 
       videoExtensions.some(ext => fileName.endsWith(ext));
   };
 
+  const addFiles = (files: File[]) => {
+    const supported = files.filter(isSupportedMediaFile);
+    const newTracked: TrackedFile[] = supported.map(file => ({
+      file,
+      status: 'pending',
+      progress: 0,
+      retryable: false,
+    }));
+    setTrackedFiles(prev => [...prev, ...newTracked]);
+  };
+
   const handleDrop = (e: React.DragEvent) => {
     e.preventDefault();
     e.stopPropagation();
     setIsDragActive(false);
-
-    const files = Array.from(e.dataTransfer.files).filter(isSupportedMediaFile);
-    setSelectedFiles([...selectedFiles, ...files]);
+    addFiles(Array.from(e.dataTransfer.files));
   };
 
   const handleFileInput = (e: React.ChangeEvent<HTMLInputElement>) => {
     if (e.target.files) {
-      const files = Array.from(e.target.files).filter(isSupportedMediaFile);
-      setSelectedFiles([...selectedFiles, ...files]);
+      addFiles(Array.from(e.target.files));
     }
   };
 
   const handleRemoveFile = (index: number) => {
-    setSelectedFiles(selectedFiles.filter((_, i) => i !== index));
+    setTrackedFiles(prev => prev.filter((_, i) => i !== index));
+  };
+
+  const updateFile = useCallback((index: number, updates: Partial<TrackedFile>) => {
+    setTrackedFiles(prev => prev.map((f, i) => i === index ? { ...f, ...updates } : f));
+  }, []);
+
+  const uploadSingleFile = async (
+    tracked: TrackedFile,
+    index: number,
+    uploadUrl: string,
+    userId: string
+  ): Promise<void> => {
+    for (let attempt = 0; attempt <= MAX_RETRIES; attempt++) {
+      if (abortRef.current) return;
+
+      try {
+        updateFile(index, { status: 'uploading', progress: 0, error: undefined });
+
+        const formData = new FormData();
+        formData.append('file', tracked.file);
+        formData.append('gallery_id', galleryId);
+        formData.append('user_id', userId);
+
+        const xhr = new XMLHttpRequest();
+        await new Promise<void>((resolve, reject) => {
+          xhr.upload.addEventListener('progress', (e) => {
+            if (e.lengthComputable) {
+              updateFile(index, { progress: Math.round((e.loaded / e.total) * 100) });
+            }
+          });
+          xhr.addEventListener('load', () => {
+            if (xhr.status >= 200 && xhr.status < 300) {
+              resolve();
+            } else {
+              reject(classifyXhrError(xhr));
+            }
+          });
+          xhr.addEventListener('error', () => reject(new UploadError('Network error', true)));
+          xhr.addEventListener('abort', () => reject(new UploadError('Aborted', false)));
+          xhr.open('POST', uploadUrl);
+          xhr.send(formData);
+        });
+
+        updateFile(index, { status: 'done', progress: 100, retryable: false });
+        return;
+      } catch (err) {
+        if (abortRef.current) return;
+
+        const isRetryable = err instanceof UploadError && err.retryable;
+
+        if (isRetryable && attempt < MAX_RETRIES) {
+          const delayMs = (err as UploadError).retryAfterMs || 1000 * (attempt + 1);
+          updateFile(index, { error: `Retrying... (${attempt + 1}/${MAX_RETRIES})` });
+          await new Promise(r => setTimeout(r, delayMs));
+          continue;
+        }
+
+        updateFile(index, {
+          status: 'error',
+          error: err instanceof Error ? err.message : 'Upload failed',
+          retryable: isRetryable,
+        });
+        return;
+      }
+    }
   };
 
   const handleUpload = async () => {
-    if (selectedFiles.length === 0) return;
+    const pendingIndices = trackedFiles
+      .map((f, i) => (f.status === 'pending' || (f.status === 'error' && f.retryable)) ? i : -1)
+      .filter(i => i !== -1);
+    if (pendingIndices.length === 0) return;
 
     setUploading(true);
-    setError(null);
+    abortRef.current = false;
 
     try {
-      const {
-        data: { user },
-      } = await auth.auth.getUser();
+      const { data: { user } } = await auth.auth.getUser();
+      if (!user) throw new Error('Not authenticated');
 
-      if (!user) {
-        throw new Error('Not authenticated');
-      }
+      const imageServiceUrl = process.env.NEXT_PUBLIC_IMAGE_SERVICE_URL || 'http://localhost:8081';
+      const uploadUrl = `${imageServiceUrl.replace(/\/+$/, '')}/api/upload`;
 
-      const imageServiceUrl =
-        process.env.NEXT_PUBLIC_IMAGE_SERVICE_URL || 'http://localhost:8081';
-      const baseUrl = imageServiceUrl.replace(/\/+$/, '');
-      const uploadUrl = `${baseUrl}/api/upload`;
+      let cursor = 0;
+      const running = new Set<Promise<void>>();
 
-      // Upload files sequentially
-      for (const file of selectedFiles) {
-        const formData = new FormData();
-        formData.append('file', file);
-        formData.append('gallery_id', galleryId);
-        formData.append('user_id', user.id);
-
-        const response = await fetch(uploadUrl, {
-          method: 'POST',
-          body: formData,
+      const startNext = (): Promise<void> | null => {
+        if (cursor >= pendingIndices.length || abortRef.current) return null;
+        const idx = pendingIndices[cursor++];
+        const p = uploadSingleFile(trackedFiles[idx], idx, uploadUrl, user.id).finally(() => {
+          running.delete(p);
         });
+        running.add(p);
+        return p;
+      };
 
-        if (!response.ok) {
-          const errorData = await response.json().catch(() => ({}));
-          throw new Error(errorData.error || 'Upload failed');
-        }
+      for (let i = 0; i < Math.min(MAX_CONCURRENT_UPLOADS, pendingIndices.length); i++) {
+        startNext();
       }
 
-      setSelectedFiles([]);
-      if (onPhotosAdded) {
+      while (running.size > 0) {
+        await Promise.race(running);
+        startNext();
+      }
+
+      if (!abortRef.current && onPhotosAdded) {
         onPhotosAdded();
-      } else {
-        window.location.reload();
       }
-    } catch (err: unknown) {
-      setError(err instanceof Error ? err.message : 'Upload failed');
+    } catch (err) {
+      console.error('Upload error:', err);
     } finally {
       setUploading(false);
     }
   };
 
+  const completedCount = trackedFiles.filter(f => f.status === 'done').length;
+  const errorCount = trackedFiles.filter(f => f.status === 'error').length;
+  const retryableCount = trackedFiles.filter(f => f.status === 'error' && f.retryable).length;
+  const pendingCount = trackedFiles.filter(f => f.status === 'pending').length;
+  const totalCount = trackedFiles.length;
+  const actionableCount = pendingCount + retryableCount;
+
   return (
     <div className="space-y-4">
-      {/* Drag and drop area */}
       <Card
         className={`border-2 border-dashed transition-all ${
           isDragActive ? 'border-primary bg-primary/10 shadow-lg' : 'border-border bg-card/50'
@@ -157,67 +280,105 @@ export default function PhotoUploadArea({ galleryId, onPhotosAdded, onCancel }: 
         </CardContent>
       </Card>
 
-      {error && (
-        <div className="bg-red-50 border border-red-200 text-red-700 px-4 py-3 rounded-lg">
-          {error}
-        </div>
-      )}
-
-      {/* Selected files preview */}
-      {selectedFiles.length > 0 && (
+      {trackedFiles.length > 0 && (
         <div className="space-y-3">
-          <h3 className="font-semibold text-foreground">
-            Selected: {selectedFiles.length} file{selectedFiles.length !== 1 ? 's' : ''}
-          </h3>
+          <div className="flex items-center justify-between">
+            <h3 className="font-semibold text-foreground">
+              {uploading
+                ? `Uploading ${completedCount}/${totalCount}...`
+                : `Selected: ${totalCount} file${totalCount !== 1 ? 's' : ''}`}
+            </h3>
+            {errorCount > 0 && !uploading && (
+              <span className="text-sm text-destructive">
+                {errorCount} failed{retryableCount > 0 ? ` (${retryableCount} retryable)` : ''}
+              </span>
+            )}
+          </div>
+
+          {uploading && (
+            <div className="w-full bg-secondary rounded-full h-2">
+              <div
+                className="bg-primary h-2 rounded-full transition-all duration-300"
+                style={{ width: `${totalCount > 0 ? (completedCount / totalCount) * 100 : 0}%` }}
+              />
+            </div>
+          )}
+
           <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-3 max-h-48 overflow-y-auto">
-            {selectedFiles.map((file, index) => (
+            {trackedFiles.map((tracked, index) => (
               <div key={index} className="relative group">
-                {file.type.startsWith('video/') ? (
+                {tracked.file.type.startsWith('video/') ? (
                   <div className="w-full h-24 rounded-lg bg-muted flex items-center justify-center">
                     <Film className="w-8 h-8 text-muted-foreground" />
                   </div>
                 ) : (
                   <img
-                    src={URL.createObjectURL(file) || '/placeholder.svg'}
-                    alt={file.name}
+                    src={URL.createObjectURL(tracked.file)}
+                    alt={tracked.file.name}
                     className="w-full h-24 object-cover rounded-lg bg-muted"
                   />
                 )}
-                <button
-                  onClick={() => handleRemoveFile(index)}
-                  className="absolute top-1 right-1 bg-red-500 text-white rounded-full p-1 opacity-0 group-hover:opacity-100 transition-opacity"
-                  disabled={uploading}
-                >
-                  <X className="w-4 h-4" />
-                </button>
+
+                {tracked.status === 'uploading' && (
+                  <div className="absolute inset-0 bg-black/40 rounded-lg flex flex-col items-center justify-center">
+                    <Loader2 className="w-5 h-5 text-white animate-spin" />
+                    <span className="text-xs text-white mt-1">{tracked.progress}%</span>
+                  </div>
+                )}
+                {tracked.status === 'done' && (
+                  <div className="absolute inset-0 bg-black/30 rounded-lg flex items-center justify-center">
+                    <CheckCircle className="w-6 h-6 text-green-400" />
+                  </div>
+                )}
+                {tracked.status === 'error' && (
+                  <div className="absolute inset-0 bg-black/40 rounded-lg flex flex-col items-center justify-center">
+                    {tracked.retryable ? (
+                      <RotateCcw className="w-5 h-5 text-yellow-400" />
+                    ) : (
+                      <AlertCircle className="w-5 h-5 text-red-400" />
+                    )}
+                    <span className="text-xs text-red-300 mt-1 px-1 text-center line-clamp-2">{tracked.error}</span>
+                  </div>
+                )}
+
+                {!uploading && tracked.status !== 'done' && (
+                  <button
+                    onClick={() => handleRemoveFile(index)}
+                    className="absolute top-1 right-1 bg-red-500 text-white rounded-full p-1 opacity-0 group-hover:opacity-100 transition-opacity"
+                  >
+                    <X className="w-4 h-4" />
+                  </button>
+                )}
               </div>
             ))}
           </div>
 
-          {/* Action buttons */}
           <div className="flex gap-3 pt-4">
             <Button
               type="button"
               variant="outline"
               onClick={() => {
-                setSelectedFiles([]);
-                setError(null);
-                if (onCancel) {
-                  onCancel();
-                }
+                abortRef.current = true;
+                setTrackedFiles([]);
+                setUploading(false);
+                if (onCancel) onCancel();
               }}
-              disabled={uploading}
+              disabled={false}
               className="flex-1"
             >
-              Cancel
+              {uploading ? 'Cancel' : 'Clear'}
             </Button>
             <Button
               type="button"
               onClick={handleUpload}
-              disabled={uploading || selectedFiles.length === 0}
+              disabled={uploading || actionableCount === 0}
               className="flex-1"
             >
-              {uploading ? 'Uploading...' : `Upload ${selectedFiles.length} Media${selectedFiles.length !== 1 ? '' : ''}`}
+              {uploading
+                ? `Uploading ${completedCount}/${totalCount}...`
+                : actionableCount === retryableCount && retryableCount > 0
+                  ? `Retry ${retryableCount} Failed`
+                  : `Upload ${actionableCount} Media`}
             </Button>
           </div>
         </div>
@@ -225,6 +386,3 @@ export default function PhotoUploadArea({ galleryId, onPhotosAdded, onCancel }: 
     </div>
   );
 }
-
-
-

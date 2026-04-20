@@ -90,6 +90,12 @@ jobs:
     environment: Production
 
     steps:
+      - name: Clean workspace of root-owned files from Docker
+        run: |
+          # Docker containers write files as root into volume-mounted workspace dirs.
+          # The runner (admin) can't delete them, so checkout fails with EACCES.
+          sudo find "$GITHUB_WORKSPACE" -not -user "$(whoami)" -delete 2>/dev/null || true
+
       - name: Checkout code
         uses: actions/checkout@v4
         continue-on-error: true
@@ -295,6 +301,9 @@ jobs:
           timeout 10 sudo mkdir -p /media/usbdrive/memories/processed 2>/dev/null || {
             echo "::warning::Failed to create processed directory (may have timed out), continuing..."
           }
+          timeout 10 sudo mkdir -p /media/usbdrive/memories/videos 2>/dev/null || {
+            echo "::warning::Failed to create videos directory (may have timed out), continuing..."
+          }
 
           # Only set permissions on directories (not recursively on existing files)
           # NTFS safety: We avoid recursive operations to prevent filesystem corruption
@@ -310,7 +319,10 @@ jobs:
             if timeout 5 [ -d "/media/usbdrive/memories/processed" ] 2>/dev/null; then
               timeout 5 sudo chmod 755 /media/usbdrive/memories/processed 2>/dev/null || true
             fi
-            
+            if timeout 5 [ -d "/media/usbdrive/memories/videos" ] 2>/dev/null; then
+              timeout 5 sudo chmod 755 /media/usbdrive/memories/videos 2>/dev/null || true
+            fi
+
             # Try to set ownership only on the directories (not recursive)
             # NTFS: Ownership is primarily controlled by mount options (uid/gid)
             # This is a fallback for newly created directories only
@@ -321,6 +333,9 @@ jobs:
               fi
               if timeout 5 [ -d "/media/usbdrive/memories/processed" ] 2>/dev/null; then
                 timeout 5 sudo chown "$USER:$USER" /media/usbdrive/memories/processed 2>/dev/null || true
+              fi
+              if timeout 5 [ -d "/media/usbdrive/memories/videos" ] 2>/dev/null; then
+                timeout 5 sudo chown "$USER:$USER" /media/usbdrive/memories/videos 2>/dev/null || true
               fi
             fi
           else
@@ -363,10 +378,14 @@ jobs:
           UPLOAD_VOLUME_VAR: ${{ vars.UPLOAD_VOLUME }}
           PROCESSED_VOLUME_SECRET: ${{ secrets.PROCESSED_VOLUME }}
           PROCESSED_VOLUME_VAR: ${{ vars.PROCESSED_VOLUME }}
+          VIDEO_VOLUME_SECRET: ${{ secrets.VIDEO_VOLUME }}
+          VIDEO_VOLUME_VAR: ${{ vars.VIDEO_VOLUME }}
           UPLOAD_DIR_SECRET: ${{ secrets.UPLOAD_DIR }}
           UPLOAD_DIR_VAR: ${{ vars.UPLOAD_DIR }}
           PROCESSED_DIR_SECRET: ${{ secrets.PROCESSED_DIR }}
           PROCESSED_DIR_VAR: ${{ vars.PROCESSED_DIR }}
+          VIDEO_DIR_SECRET: ${{ secrets.VIDEO_DIR }}
+          VIDEO_DIR_VAR: ${{ vars.VIDEO_DIR }}
           ALLOWED_ORIGINS_SECRET: ${{ secrets.ALLOWED_ORIGINS }}
           ALLOWED_ORIGINS_VAR: ${{ vars.ALLOWED_ORIGINS }}
           NODE_ENV: production
@@ -413,8 +432,10 @@ jobs:
           # Priority order: secrets.* > vars.* > default
           export UPLOAD_VOLUME="${UPLOAD_VOLUME_SECRET:-${UPLOAD_VOLUME_VAR:-/media/usbdrive/memories/uploads}}"
           export PROCESSED_VOLUME="${PROCESSED_VOLUME_SECRET:-${PROCESSED_VOLUME_VAR:-/media/usbdrive/memories/processed}}"
+          export VIDEO_VOLUME="${VIDEO_VOLUME_SECRET:-${VIDEO_VOLUME_VAR:-/media/usbdrive/memories/videos}}"
           export UPLOAD_DIR="${UPLOAD_DIR_SECRET:-${UPLOAD_DIR_VAR:-/app/uploads}}"
           export PROCESSED_DIR="${PROCESSED_DIR_SECRET:-${PROCESSED_DIR_VAR:-/app/processed}}"
+          export VIDEO_DIR="${VIDEO_DIR_SECRET:-${VIDEO_DIR_VAR:-/app/videos}}"
           export ALLOWED_ORIGINS="${ALLOWED_ORIGINS_SECRET:-${ALLOWED_ORIGINS_VAR:-https://memories.vinod.one,http://localhost:8080}}"
 
           # Verify variables are set (without exposing secrets)
@@ -430,8 +451,10 @@ jobs:
           echo "Using storage volumes:"
           echo "  UPLOAD_VOLUME: $UPLOAD_VOLUME"
           echo "  PROCESSED_VOLUME: $PROCESSED_VOLUME"
+          echo "  VIDEO_VOLUME: $VIDEO_VOLUME"
           echo "  UPLOAD_DIR: $UPLOAD_DIR"
           echo "  PROCESSED_DIR: $PROCESSED_DIR"
+          echo "  VIDEO_DIR: $VIDEO_DIR"
 
           # Final verification before docker-compose
           echo "Final environment check before docker-compose..."
@@ -492,10 +515,14 @@ jobs:
         env:
           PROCESSED_VOLUME_SECRET: ${{ secrets.PROCESSED_VOLUME }}
           PROCESSED_VOLUME_VAR: ${{ vars.PROCESSED_VOLUME }}
+          VIDEO_VOLUME_SECRET: ${{ secrets.VIDEO_VOLUME }}
+          VIDEO_VOLUME_VAR: ${{ vars.VIDEO_VOLUME }}
           UPLOAD_VOLUME_SECRET: ${{ secrets.UPLOAD_VOLUME }}
           UPLOAD_VOLUME_VAR: ${{ vars.UPLOAD_VOLUME }}
           PROCESSED_DIR_SECRET: ${{ secrets.PROCESSED_DIR }}
           PROCESSED_DIR_VAR: ${{ vars.PROCESSED_DIR }}
+          VIDEO_DIR_SECRET: ${{ secrets.VIDEO_DIR }}
+          VIDEO_DIR_VAR: ${{ vars.VIDEO_DIR }}
           UPLOAD_DIR_SECRET: ${{ secrets.UPLOAD_DIR }}
           UPLOAD_DIR_VAR: ${{ vars.UPLOAD_DIR }}
         run: |
@@ -576,8 +603,9 @@ jobs:
             docker compose -f docker-compose.yml -f docker-compose.prod.yml rm -f image-service || true
             
             # Ensure host directories exist and are writable
-            sudo mkdir -p "$HOST_PROCESSED" "$HOST_UPLOAD" || true
-            sudo chmod 755 "$HOST_PROCESSED" "$HOST_UPLOAD" || true
+            export VIDEO_VOLUME="${VIDEO_VOLUME_SECRET:-${VIDEO_VOLUME_VAR:-/media/usbdrive/memories/videos}}"
+            sudo mkdir -p "$HOST_PROCESSED" "$HOST_UPLOAD" "$VIDEO_VOLUME" || true
+            sudo chmod 755 "$HOST_PROCESSED" "$HOST_UPLOAD" "$VIDEO_VOLUME" || true
             
             # Recreate container
             echo "Recreating container with volume mounts..."

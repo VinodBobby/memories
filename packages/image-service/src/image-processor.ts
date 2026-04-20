@@ -217,8 +217,14 @@ export async function processImage(
 }
 
 async function computeFileHash(filePath: string): Promise<string> {
-  const fileBuffer = await fs.readFile(filePath);
-  return createHash('sha256').update(fileBuffer).digest('hex').substring(0, 16);
+  const { createReadStream } = await import('fs');
+  return new Promise((resolve, reject) => {
+    const hash = createHash('sha256');
+    const stream = createReadStream(filePath);
+    stream.on('data', (chunk) => hash.update(chunk));
+    stream.on('end', () => resolve(hash.digest('hex').substring(0, 16)));
+    stream.on('error', reject);
+  });
 }
 
 async function ensureDirectory(dir: string): Promise<void> {

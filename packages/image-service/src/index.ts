@@ -11,6 +11,7 @@ import { processVideo, isVideoFile, SUPPORTED_VIDEO_MIMETYPES } from './video-pr
 import { createPhotoRecord, createVideoRecord } from './db-client';
 import { RAW_EXTENSIONS } from './raw-converter';
 import { createConcurrencyLimiter } from './concurrency-limiter';
+import { ProcessingQueue } from './processing-queue';
 
 const app = express();
 const PORT = parseInt(process.env.PORT || '8081', 10);
@@ -35,6 +36,11 @@ const imageLimiter = createConcurrencyLimiter({
   maxQueued: MAX_QUEUED,
   queueTimeoutMs: QUEUE_TIMEOUT_MS,
 });
+
+const MAX_CONCURRENT_IMAGE_PROCESSING = parseInt(process.env.MAX_CONCURRENT_IMAGE_PROCESSING || '2', 10);
+const MAX_CONCURRENT_VIDEO_PROCESSING = parseInt(process.env.MAX_CONCURRENT_VIDEO_PROCESSING || '1', 10);
+const imageQueue = new ProcessingQueue(MAX_CONCURRENT_IMAGE_PROCESSING, 'image');
+const videoQueue = new ProcessingQueue(MAX_CONCURRENT_VIDEO_PROCESSING, 'video');
 
 let seenCfRay = false;
 
@@ -288,59 +294,47 @@ app.post('/api/upload', upload.single('file'), async (req, res) => {
       return res.status(400).json({ error: 'Missing gallery_id or user_id' });
     }
 
-    const isVideo = isVideoFile(req.file.originalname, req.file.mimetype);
+    const filePath = req.file.path;
+    const originalFilename = req.file.originalname;
+    const mimeType = req.file.mimetype;
+    const isVideo = isVideoFile(originalFilename, mimeType);
 
-    if (isVideo) {
-      const result = await processVideo(
-        req.file.path,
-        req.file.originalname,
-        VIDEO_DIR
-      );
+    const queue = isVideo ? videoQueue : imageQueue;
 
-      const record = await createVideoRecord({
-        gallery_id,
-        user_id,
-        original_filename: req.file.originalname,
-        storage_path: result.original_path,
-        video_path: result.video_path,
-        thumbnail_path: result.thumbnail_path,
-        width: result.width,
-        height: result.height,
-        file_size: result.file_size,
-        mime_type: req.file.mimetype,
-        duration: result.duration,
-      });
+    const record = await queue.enqueue(async () => {
+      if (isVideo) {
+        const result = await processVideo(filePath, originalFilename, VIDEO_DIR);
+        return createVideoRecord({
+          gallery_id,
+          user_id,
+          original_filename: originalFilename,
+          storage_path: result.original_path,
+          video_path: result.video_path,
+          thumbnail_path: result.thumbnail_path,
+          width: result.width,
+          height: result.height,
+          file_size: result.file_size,
+          mime_type: mimeType,
+          duration: result.duration,
+        });
+      } else {
+        const result = await processImage(filePath, originalFilename, UPLOAD_DIR, PROCESSED_DIR);
+        return createPhotoRecord({
+          gallery_id,
+          user_id,
+          original_filename: originalFilename,
+          storage_path: result.original_path,
+          webp_path: result.webp_path,
+          thumbnail_path: result.thumbnail_path,
+          width: result.width,
+          height: result.height,
+          file_size: result.file_size,
+          mime_type: mimeType,
+        });
+      }
+    });
 
-      res.json({
-        success: true,
-        photo: record,
-      });
-    } else {
-      const result = await processImage(
-        req.file.path,
-        req.file.originalname,
-        UPLOAD_DIR,
-        PROCESSED_DIR
-      );
-
-      const photoRecord = await createPhotoRecord({
-        gallery_id,
-        user_id,
-        original_filename: req.file.originalname,
-        storage_path: result.original_path,
-        webp_path: result.webp_path,
-        thumbnail_path: result.thumbnail_path,
-        width: result.width,
-        height: result.height,
-        file_size: result.file_size,
-        mime_type: req.file.mimetype,
-      });
-
-      res.json({
-        success: true,
-        photo: photoRecord,
-      });
-    }
+    res.json({ success: true, photo: record });
   } catch (error) {
     console.error('Upload error:', error);
     if (req.file) {
@@ -350,6 +344,13 @@ app.post('/api/upload', upload.single('file'), async (req, res) => {
       error: error instanceof Error ? error.message : 'Upload failed',
     });
   }
+});
+
+app.get('/api/upload/status', (_req, res) => {
+  res.json({
+    imageQueue: imageQueue.getStats(),
+    videoQueue: videoQueue.getStats(),
+  });
 });
 
 function setProcessedAssetHeaders(
@@ -836,6 +837,7 @@ ensureDirectories()
     const server = app.listen(PORT, '0.0.0.0', () => {
       console.log(`[Image Service] Server started on port ${PORT}`);
       console.log(`[Image Service] Concurrency limiter: max_concurrent=${MAX_CONCURRENT}, max_queued=${MAX_QUEUED}, timeout=${QUEUE_TIMEOUT_MS}ms`);
+      console.log(`[Image Service] Processing queues: images=${MAX_CONCURRENT_IMAGE_PROCESSING}, videos=${MAX_CONCURRENT_VIDEO_PROCESSING}`);
 
       if (process.env.NODE_ENV === 'production') {
         setTimeout(() => {
