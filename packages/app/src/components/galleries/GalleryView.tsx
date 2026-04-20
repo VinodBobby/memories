@@ -2,7 +2,7 @@
 
 import { useState, useMemo, useEffect } from "react"
 import { useRouter } from "next/navigation"
-import { Share2, Trash2 } from "lucide-react"
+import { Share2, Trash2, Globe, Lock, Settings, ImageIcon } from "lucide-react"
 import type { Gallery, Photo } from "@memories/shared"
 import HeaderWithProfile from "@/components/layout/HeaderWithProfile"
 import PhotoGrid from "@/components/photos/PhotoGrid"
@@ -12,6 +12,13 @@ import ShareGalleryModal from "@/components/galleries/ShareGalleryModal"
 import DeleteConfirmationModal from "@/components/common/DeleteConfirmationModal"
 import ErrorDialog from "@/components/common/ErrorDialog"
 import { Button } from "@/components/ui/button"
+import {
+  DropdownMenu,
+  DropdownMenuTrigger,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuSeparator,
+} from "@/components/ui/dropdown-menu"
 import { getLocalStorageWithExpiry } from "@/lib/utils"
 
 interface GalleryViewProps {
@@ -32,6 +39,8 @@ export default function GalleryView({ gallery, photos: initialPhotos, userId, in
   const [showDeleteModal, setShowDeleteModal] = useState(false)
   const [error, setError] = useState<{ isOpen: boolean; message: string }>({ isOpen: false, message: '' })
   const [photos, setPhotos] = useState<Photo[]>(initialPhotos)
+  const [allowPublicUpload, setAllowPublicUpload] = useState(gallery.allow_public_upload ?? false)
+  const [togglingPublicUpload, setTogglingPublicUpload] = useState(false)
 
   useEffect(() => {
     setPhotos(initialPhotos)
@@ -109,6 +118,27 @@ export default function GalleryView({ gallery, photos: initialPhotos, userId, in
     router.refresh()
   }
 
+  const handleTogglePublicUpload = async () => {
+    setTogglingPublicUpload(true)
+    try {
+      const response = await fetch(`/api/galleries/${gallery.id}`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ allow_public_upload: !allowPublicUpload }),
+      })
+      if (response.ok) {
+        setAllowPublicUpload(!allowPublicUpload)
+      } else {
+        const data = await response.json()
+        setError({ isOpen: true, message: data.error || "Failed to update setting" })
+      }
+    } catch {
+      setError({ isOpen: true, message: "Failed to update setting" })
+    } finally {
+      setTogglingPublicUpload(false)
+    }
+  }
+
   const handleDeleteClick = () => {
     setShowDeleteModal(true)
   }
@@ -137,6 +167,7 @@ export default function GalleryView({ gallery, photos: initialPhotos, userId, in
 
   const canDeleteGallery = gallery.user_id === userId || userRole === "admin"
   const canEditGallery = canDeleteGallery
+  const canUpload = canEditGallery || allowPublicUpload
 
   const photosWithCover = photos.map((photo) => ({
     ...photo,
@@ -175,27 +206,51 @@ export default function GalleryView({ gallery, photos: initialPhotos, userId, in
                 <Share2 className="w-4 h-4 mr-2" />
                 <span className="hidden sm:inline">Share</span>
               </Button>
-              {canEditGallery && photos.length > 0 && (
-                <Button
-                  onClick={() => setShowCoverSelector(true)}
-                  variant="outline"
-                  size="sm"
-                  className="border-border hover:bg-secondary"
-                >
-                  Change Cover
-                </Button>
-              )}
-              {canDeleteGallery && (
-                <Button
-                  onClick={handleDeleteClick}
-                  variant="outline"
-                  size="sm"
-                  disabled={deletingGallery}
-                  className="border-destructive/20 text-destructive hover:bg-destructive/10 bg-transparent"
-                >
-                  <Trash2 className="w-4 h-4 mr-2" />
-                  <span className="hidden sm:inline">Delete</span>
-                </Button>
+              {canEditGallery && (
+                <DropdownMenu>
+                  <DropdownMenuTrigger asChild>
+                    <Button
+                      variant="outline"
+                      size="icon"
+                      className="border-border hover:bg-secondary h-8 w-8"
+                    >
+                      <Settings className="w-4 h-4" />
+                    </Button>
+                  </DropdownMenuTrigger>
+                  <DropdownMenuContent align="end" className="w-56">
+                    {photos.length > 0 && (
+                      <DropdownMenuItem onClick={() => setShowCoverSelector(true)}>
+                        <ImageIcon className="w-4 h-4" />
+                        Change Cover
+                      </DropdownMenuItem>
+                    )}
+                    <DropdownMenuItem
+                      onClick={handleTogglePublicUpload}
+                      disabled={togglingPublicUpload}
+                    >
+                      {allowPublicUpload ? (
+                        <>
+                          <Globe className="w-4 h-4 text-green-500" />
+                          <span>Public Uploads <span className="text-green-600 font-medium">On</span></span>
+                        </>
+                      ) : (
+                        <>
+                          <Lock className="w-4 h-4" />
+                          <span>Public Uploads <span className="text-muted-foreground">Off</span></span>
+                        </>
+                      )}
+                    </DropdownMenuItem>
+                    <DropdownMenuSeparator />
+                    <DropdownMenuItem
+                      variant="destructive"
+                      onClick={handleDeleteClick}
+                      disabled={deletingGallery}
+                    >
+                      <Trash2 className="w-4 h-4" />
+                      Delete Gallery
+                    </DropdownMenuItem>
+                  </DropdownMenuContent>
+                </DropdownMenu>
               )}
             </div>
           </div>
@@ -220,19 +275,24 @@ export default function GalleryView({ gallery, photos: initialPhotos, userId, in
         <div className="mb-8">
           <div className="flex items-center justify-between mb-6">
             <h2 className="text-2xl font-semibold text-foreground">Media ({photos.length})</h2>
-            {canEditGallery && (
+            {canUpload && (
               <Button onClick={() => setShowUploadArea(!showUploadArea)}>
                 {showUploadArea ? "Cancel Upload" : "Upload Media"}
               </Button>
             )}
           </div>
 
-          {canEditGallery && showUploadArea && (
+          {!canEditGallery && allowPublicUpload && !showUploadArea && (
+            <p className="text-sm text-muted-foreground mb-4">This gallery accepts public contributions — upload your photos and videos to share with everyone.</p>
+          )}
+
+          {canUpload && showUploadArea && (
             <div className="mb-6">
               <PhotoUploadArea
                 galleryId={gallery.id}
                 onPhotosAdded={handlePhotosAdded}
                 onCancel={() => setShowUploadArea(false)}
+                anonymous={!userId}
               />
             </div>
           )}
@@ -262,6 +322,7 @@ export default function GalleryView({ gallery, photos: initialPhotos, userId, in
         onClose={() => setShowShareModal(false)}
         galleryId={gallery.id}
         galleryName={gallery.name}
+        allowPublicUpload={allowPublicUpload}
       />
 
       <DeleteConfirmationModal

@@ -10,9 +10,10 @@ interface ShareGalleryModalProps {
   onClose: () => void;
   galleryName: string;
   galleryId: string;
+  allowPublicUpload?: boolean;
 }
 
-export default function ShareGalleryModal({ isOpen, onClose, galleryName, galleryId }: ShareGalleryModalProps) {
+export default function ShareGalleryModal({ isOpen, onClose, galleryName, galleryId, allowPublicUpload }: ShareGalleryModalProps) {
   const [copied, setCopied] = useState(false);
 
   const shareUrl = `${typeof window !== 'undefined' ? window.location.origin : ''}/galleries/${galleryId}`;
@@ -79,6 +80,13 @@ export default function ShareGalleryModal({ isOpen, onClose, galleryName, galler
               </Button>
             </div>
           </div>
+
+          {allowPublicUpload && (
+            <div className="bg-green-50 dark:bg-green-950/30 border border-green-200 dark:border-green-800 rounded-lg px-4 py-3">
+              <p className="text-sm text-green-700 dark:text-green-300 font-medium">Public uploads enabled</p>
+              <p className="text-xs text-green-600 dark:text-green-400 mt-1">Anyone with this link can upload photos and videos to this gallery.</p>
+            </div>
+          )}
 
           {/* Share Options */}
           <div className="space-y-2 pt-4">

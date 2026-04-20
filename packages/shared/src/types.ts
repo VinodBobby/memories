@@ -14,6 +14,7 @@ export interface Gallery {
   name: string;
   description?: string;
   event_date?: string;
+  allow_public_upload: boolean;
   is_deleted: boolean;
   created_at: string;
   updated_at: string;

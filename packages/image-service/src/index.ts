@@ -289,9 +289,34 @@ app.post('/api/upload', upload.single('file'), async (req, res) => {
 
     const { gallery_id, user_id } = req.body;
 
-    if (!gallery_id || !user_id) {
+    if (!gallery_id) {
       await fs.unlink(req.file.path);
-      return res.status(400).json({ error: 'Missing gallery_id or user_id' });
+      return res.status(400).json({ error: 'Missing gallery_id' });
+    }
+
+    // Resolve effective user_id — for anonymous uploads, look up gallery owner
+    let effectiveUserId = user_id;
+    if (!user_id) {
+      const { getClient } = await import('./db-client');
+      const db = getClient();
+      const { data: gallery, error: galleryError } = await db
+        .from('galleries')
+        .select('user_id, allow_public_upload')
+        .eq('id', gallery_id)
+        .eq('is_deleted', false)
+        .single();
+
+      if (galleryError || !gallery) {
+        await fs.unlink(req.file.path);
+        return res.status(404).json({ error: 'Gallery not found' });
+      }
+
+      if (!gallery.allow_public_upload) {
+        await fs.unlink(req.file.path);
+        return res.status(403).json({ error: 'This gallery does not accept public uploads' });
+      }
+
+      effectiveUserId = gallery.user_id;
     }
 
     const filePath = req.file.path;
@@ -306,7 +331,7 @@ app.post('/api/upload', upload.single('file'), async (req, res) => {
         const result = await processVideo(filePath, originalFilename, VIDEO_DIR);
         return createVideoRecord({
           gallery_id,
-          user_id,
+          user_id: effectiveUserId,
           original_filename: originalFilename,
           storage_path: result.original_path,
           video_path: result.video_path,
@@ -321,7 +346,7 @@ app.post('/api/upload', upload.single('file'), async (req, res) => {
         const result = await processImage(filePath, originalFilename, UPLOAD_DIR, PROCESSED_DIR);
         return createPhotoRecord({
           gallery_id,
-          user_id,
+          user_id: effectiveUserId,
           original_filename: originalFilename,
           storage_path: result.original_path,
           webp_path: result.webp_path,

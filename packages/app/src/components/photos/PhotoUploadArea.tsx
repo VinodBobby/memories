@@ -10,6 +10,7 @@ interface PhotoUploadAreaProps {
   galleryId: string;
   onPhotosAdded?: () => void;
   onCancel?: () => void;
+  anonymous?: boolean;
 }
 
 type FileStatus = 'pending' | 'uploading' | 'done' | 'error';
@@ -59,7 +60,7 @@ function classifyXhrError(xhr: XMLHttpRequest): UploadError {
   return new UploadError(msg, false);
 }
 
-export default function PhotoUploadArea({ galleryId, onPhotosAdded, onCancel }: PhotoUploadAreaProps) {
+export default function PhotoUploadArea({ galleryId, onPhotosAdded, onCancel, anonymous }: PhotoUploadAreaProps) {
   const [isDragActive, setIsDragActive] = useState(false);
   const [trackedFiles, setTrackedFiles] = useState<TrackedFile[]>([]);
   const [uploading, setUploading] = useState(false);
@@ -123,7 +124,7 @@ export default function PhotoUploadArea({ galleryId, onPhotosAdded, onCancel }: 
     tracked: TrackedFile,
     index: number,
     uploadUrl: string,
-    userId: string
+    userId: string | null
   ): Promise<void> => {
     for (let attempt = 0; attempt <= MAX_RETRIES; attempt++) {
       if (abortRef.current) return;
@@ -134,7 +135,9 @@ export default function PhotoUploadArea({ galleryId, onPhotosAdded, onCancel }: 
         const formData = new FormData();
         formData.append('file', tracked.file);
         formData.append('gallery_id', galleryId);
-        formData.append('user_id', userId);
+        if (userId) {
+          formData.append('user_id', userId);
+        }
 
         const xhr = new XMLHttpRequest();
         await new Promise<void>((resolve, reject) => {
@@ -190,8 +193,12 @@ export default function PhotoUploadArea({ galleryId, onPhotosAdded, onCancel }: 
     abortRef.current = false;
 
     try {
-      const { data: { user } } = await auth.auth.getUser();
-      if (!user) throw new Error('Not authenticated');
+      let userId: string | null = null;
+      if (!anonymous) {
+        const { data: { user } } = await auth.auth.getUser();
+        if (!user) throw new Error('Not authenticated');
+        userId = user.id;
+      }
 
       const imageServiceUrl = process.env.NEXT_PUBLIC_IMAGE_SERVICE_URL || 'http://localhost:8081';
       const uploadUrl = `${imageServiceUrl.replace(/\/+$/, '')}/api/upload`;
@@ -202,7 +209,7 @@ export default function PhotoUploadArea({ galleryId, onPhotosAdded, onCancel }: 
       const startNext = (): Promise<void> | null => {
         if (cursor >= pendingIndices.length || abortRef.current) return null;
         const idx = pendingIndices[cursor++];
-        const p = uploadSingleFile(trackedFiles[idx], idx, uploadUrl, user.id).finally(() => {
+        const p = uploadSingleFile(trackedFiles[idx], idx, uploadUrl, userId).finally(() => {
           running.delete(p);
         });
         running.add(p);
