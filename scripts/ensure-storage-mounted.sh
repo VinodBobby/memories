@@ -169,21 +169,25 @@ validate_ntfs_mount_options() {
     die "Storage mount is read-only at $mount_point (options: $opts)"
   fi
 
-  if ! echo "$opts" | grep -qE '(^|,)uid=[0-9]+'; then
-    die "NTFS mount missing uid=... at $mount_point (options: $opts)"
+  # ntfs3 typically reports uid=/gid=, while ntfs-3g/fuseblk may surface
+  # user_id=/group_id= in /proc/mounts for the same effective ownership.
+  if ! echo "$opts" | grep -qE '(^|,)(uid|user_id)=[0-9]+'; then
+    die "NTFS mount missing uid=/user_id=... at $mount_point (options: $opts)"
   fi
-  if ! echo "$opts" | grep -qE '(^|,)gid=[0-9]+'; then
-    die "NTFS mount missing gid=... at $mount_point (options: $opts)"
+  if ! echo "$opts" | grep -qE '(^|,)(gid|group_id)=[0-9]+'; then
+    die "NTFS mount missing gid=/group_id=... at $mount_point (options: $opts)"
   fi
 
   if echo "$opts" | grep -qE '(^|,)umask=0*77(,|$)'; then
     die "NTFS mount uses umask=077 (too restrictive). Use umask=022 at $mount_point (options: $opts)"
   fi
 
-  # Accept either umask or (fmask+dmask)
+  # Accept either umask or (fmask+dmask). Some ntfs-3g/fuseblk mounts expose
+  # only default_permissions in /proc/mounts; in that case fall back to the
+  # direct write test later instead of rejecting a mount that may still work.
   if ! echo "$opts" | grep -qE '(^|,)umask=[0-9]+'; then
     if ! (echo "$opts" | grep -qE '(^|,)fmask=[0-9]+' && echo "$opts" | grep -qE '(^|,)dmask=[0-9]+'); then
-      die "NTFS mount missing umask=... (or fmask+dmask). Use umask=022 at $mount_point (options: $opts)"
+      warn "NTFS mount does not expose umask/fmask/dmask at $mount_point (options: $opts). Continuing because direct write checks will verify access."
     fi
   fi
 
@@ -245,5 +249,4 @@ main() {
 }
 
 main "$@"
-
 
