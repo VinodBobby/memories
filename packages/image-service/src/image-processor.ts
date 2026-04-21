@@ -75,10 +75,10 @@ export async function processImage(
     }
   }
 
-  // Create base image instance
+  // Create base image instance with auto-orientation from EXIF metadata
   let baseImage: sharp.Sharp;
   try {
-    baseImage = sharp(actualInputPath);
+    baseImage = sharp(actualInputPath).rotate();
   } catch (error) {
     // Clean up converted file if it exists
     if (convertedTiffPath) {
@@ -117,6 +117,12 @@ export async function processImage(
     );
   }
 
+  // Account for EXIF orientation: orientations 5-8 swap width/height
+  const orientation = metadata.orientation || 1;
+  const isRotated = orientation >= 5 && orientation <= 8;
+  const outputWidth = isRotated ? metadata.height! : metadata.width!;
+  const outputHeight = isRotated ? metadata.width! : metadata.height!;
+
   // Check original file size to determine if it's already a small/low-quality image
   const originalStats = await fs.stat(inputPath);
   const originalSizeKB = originalStats.size / 1024;
@@ -128,8 +134,8 @@ export async function processImage(
     // Determine if image is small (already below threshold dimensions)
     // Small images should preserve quality better
     const isSmallImage =
-      (metadata.width! <= SMALL_IMAGE_THRESHOLD &&
-        metadata.height! <= SMALL_IMAGE_THRESHOLD) ||
+      (outputWidth <= SMALL_IMAGE_THRESHOLD &&
+        outputHeight <= SMALL_IMAGE_THRESHOLD) ||
       isSmallFile; // Also consider file size
 
     // Create optimized WebP with max dimensions to reduce file size
@@ -139,8 +145,8 @@ export async function processImage(
     const shouldResize =
       isSvg || // Always resize SVG to rasterize
       (!isSmallImage &&
-        (metadata.width! > MAX_WEBP_WIDTH ||
-          metadata.height! > MAX_WEBP_HEIGHT));
+        (outputWidth > MAX_WEBP_WIDTH ||
+          outputHeight > MAX_WEBP_HEIGHT));
 
     let webpImage = baseImage.clone();
     if (shouldResize) {
@@ -202,8 +208,8 @@ export async function processImage(
       original_path: path.relative(processedDir, originalProcessedPath),
       webp_path: path.relative(processedDir, webpPathWithHash),
       thumbnail_path: path.relative(processedDir, thumbnailPathWithHash),
-      width: metadata.width,
-      height: metadata.height,
+      width: outputWidth,
+      height: outputHeight,
       file_size: stats.size,
     };
   } finally {
