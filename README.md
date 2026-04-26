@@ -274,8 +274,11 @@ For more details, see [Environment Setup Guide](docs/environment-setup.md) or [Q
 
 | Variable | Default | Description |
 |----------|---------|-------------|
-| `MAX_CONCURRENT_IMAGE_REQUESTS` | `50` | Max simultaneous `GET /processed/*` handlers |
+| `MAX_CONCURRENT_IMAGE_REQUESTS` | `50` | Max simultaneous `GET /processed/*` handlers (also applies to `/videos/*.webp` thumbnails) |
 | `MAX_QUEUED_IMAGE_REQUESTS` | `2000` | Max requests waiting for a slot |
+| `MAX_CONCURRENT_VIDEO_STREAMS` | `8` | Max simultaneous in-flight video stream responses (`/videos/*.mp4` etc.). Kept small so long-lived streaming requests cannot starve image thumbnails. |
+| `MAX_QUEUED_VIDEO_STREAMS` | `200` | Max video stream requests waiting for a slot |
+| `VIDEO_QUEUE_TIMEOUT_MS` | `30000` | How long a queued video stream request waits before returning 503 |
 
 See [Environment Setup Guide](docs/environment-setup.md) and [CDN vs image service](docs/cdn-vs-image-service.md).
 

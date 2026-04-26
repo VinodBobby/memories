@@ -2,7 +2,7 @@
 
 import { useState, useMemo, useEffect } from "react"
 import { useRouter } from "next/navigation"
-import { Share2, Trash2, Globe, Lock, Settings, ImageIcon } from "lucide-react"
+import { Share2, Trash2, Settings, ImageIcon } from "lucide-react"
 import type { Gallery, Photo } from "@memories/shared"
 import HeaderWithProfile from "@/components/layout/HeaderWithProfile"
 import PhotoGrid from "@/components/photos/PhotoGrid"
@@ -12,6 +12,7 @@ import ShareGalleryModal from "@/components/galleries/ShareGalleryModal"
 import DeleteConfirmationModal from "@/components/common/DeleteConfirmationModal"
 import ErrorDialog from "@/components/common/ErrorDialog"
 import { Button } from "@/components/ui/button"
+import { Switch } from "@/components/ui/switch"
 import {
   DropdownMenu,
   DropdownMenuTrigger,
@@ -217,7 +218,7 @@ export default function GalleryView({ gallery, photos: initialPhotos, userId, in
                       <Settings className="w-4 h-4" />
                     </Button>
                   </DropdownMenuTrigger>
-                  <DropdownMenuContent align="end" className="w-56">
+                  <DropdownMenuContent align="end" className="w-64">
                     {photos.length > 0 && (
                       <DropdownMenuItem onClick={() => setShowCoverSelector(true)}>
                         <ImageIcon className="w-4 h-4" />
@@ -225,20 +226,28 @@ export default function GalleryView({ gallery, photos: initialPhotos, userId, in
                       </DropdownMenuItem>
                     )}
                     <DropdownMenuItem
-                      onClick={handleTogglePublicUpload}
+                      onSelect={(e) => {
+                        e.preventDefault()
+                        if (!togglingPublicUpload) handleTogglePublicUpload()
+                      }}
                       disabled={togglingPublicUpload}
+                      className="justify-between gap-6"
                     >
-                      {allowPublicUpload ? (
-                        <>
-                          <Globe className="w-4 h-4 text-green-600" />
-                          <span>Public Uploads <span className="text-green-600 font-medium">On</span></span>
-                        </>
-                      ) : (
-                        <>
-                          <Lock className="w-4 h-4" />
-                          <span>Public Uploads <span className="text-muted-foreground">Off</span></span>
-                        </>
-                      )}
+                      <div className="flex flex-col">
+                        <span className="text-foreground">Public Uploads</span>
+                        <span className="text-xs text-muted-foreground">
+                          {allowPublicUpload ? "Anyone with the link can upload" : "Only you can upload"}
+                        </span>
+                      </div>
+                      <Switch
+                        checked={allowPublicUpload}
+                        onCheckedChange={() => {
+                          if (!togglingPublicUpload) handleTogglePublicUpload()
+                        }}
+                        disabled={togglingPublicUpload}
+                        onClick={(e) => e.stopPropagation()}
+                        aria-label="Toggle public uploads"
+                      />
                     </DropdownMenuItem>
                     <DropdownMenuSeparator />
                     <DropdownMenuItem

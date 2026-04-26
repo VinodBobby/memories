@@ -1,7 +1,7 @@
 'use client';
 
 import { useState, useEffect, useRef } from 'react';
-import { X, ChevronLeft, ChevronRight } from 'lucide-react';
+import { X, ChevronLeft, ChevronRight, Loader2 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 
 interface Photo {
@@ -94,6 +94,7 @@ export default function FullscreenLightbox({
   });
   const [isAutoplay, setIsAutoplay] = useState(autoplay);
   const [isFullscreenMode, setIsFullscreenMode] = useState(false);
+  const [isVideoLoading, setIsVideoLoading] = useState(false);
 
   const currentPhoto = photos[currentIndex];
 
@@ -236,18 +237,36 @@ export default function FullscreenLightbox({
         className="absolute inset-0 flex items-center justify-center w-full h-full overflow-hidden"
       >
         {currentPhoto.isVideo && currentPhoto.videoSrc ? (
-          <video
-            key={currentPhoto.id}
-            src={currentPhoto.videoSrc}
-            controls
-            autoPlay
-            className="object-contain"
-            style={{
-              width: '100vw',
-              height: '100vh',
-              objectFit: 'contain',
-            }}
-          />
+          <>
+            <video
+              key={currentPhoto.id}
+              src={currentPhoto.videoSrc}
+              controls
+              autoPlay
+              preload="metadata"
+              className="object-contain"
+              style={{
+                width: '100vw',
+                height: '100vh',
+                objectFit: 'contain',
+              }}
+              onLoadStart={() => setIsVideoLoading(true)}
+              onWaiting={() => setIsVideoLoading(true)}
+              onStalled={() => setIsVideoLoading(true)}
+              onCanPlay={() => setIsVideoLoading(false)}
+              onPlaying={() => setIsVideoLoading(false)}
+              onError={() => setIsVideoLoading(false)}
+            />
+            {isVideoLoading && (
+              <div
+                className="absolute inset-0 flex items-center justify-center pointer-events-none z-30"
+                aria-live="polite"
+                aria-label="Loading video"
+              >
+                <Loader2 className="w-12 h-12 text-white/90 animate-spin drop-shadow-lg" />
+              </div>
+            )}
+          </>
         ) : (
           <img
             src={currentPhoto.src || '/placeholder.svg'}

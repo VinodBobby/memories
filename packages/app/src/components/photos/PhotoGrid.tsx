@@ -227,6 +227,7 @@ export default function PhotoGrid({
               <QueuedImage
                 src={photo.src || '/placeholder.svg'}
                 alt={photo.original_filename}
+                priority={photo.isVideo ? 0 : 10}
                 className="w-full h-auto object-cover group-hover:scale-105 transition-transform duration-300"
                 style={{
                   aspectRatio: photo.aspectRatio || 1,

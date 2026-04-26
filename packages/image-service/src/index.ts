@@ -31,10 +31,20 @@ const MAX_CONCURRENT = parseInt(process.env.MAX_CONCURRENT_IMAGE_REQUESTS || '50
 const MAX_QUEUED = parseInt(process.env.MAX_QUEUED_IMAGE_REQUESTS || '2000', 10);
 const QUEUE_TIMEOUT_MS = 10_000;
 
+const MAX_CONCURRENT_VIDEO_STREAMS = parseInt(process.env.MAX_CONCURRENT_VIDEO_STREAMS || '8', 10);
+const MAX_QUEUED_VIDEO_STREAMS = parseInt(process.env.MAX_QUEUED_VIDEO_STREAMS || '200', 10);
+const VIDEO_QUEUE_TIMEOUT_MS = parseInt(process.env.VIDEO_QUEUE_TIMEOUT_MS || '30000', 10);
+
 const imageLimiter = createConcurrencyLimiter({
   maxConcurrent: MAX_CONCURRENT,
   maxQueued: MAX_QUEUED,
   queueTimeoutMs: QUEUE_TIMEOUT_MS,
+});
+
+const videoStreamLimiter = createConcurrencyLimiter({
+  maxConcurrent: MAX_CONCURRENT_VIDEO_STREAMS,
+  maxQueued: MAX_QUEUED_VIDEO_STREAMS,
+  queueTimeoutMs: VIDEO_QUEUE_TIMEOUT_MS,
 });
 
 const MAX_CONCURRENT_IMAGE_PROCESSING = parseInt(process.env.MAX_CONCURRENT_IMAGE_PROCESSING || '2', 10);
@@ -608,8 +618,18 @@ app.use('/processed', async (req, res, next) => {
   }
 });
 
-// Video serving with HTTP Range support for streaming
-app.use('/videos', imageLimiter.middleware);
+// Video serving with HTTP Range support for streaming.
+// Thumbnails (.webp) under /videos share the image limiter; actual video
+// streams (.mp4/.webm/...) use a smaller dedicated limiter so long-lived
+// streaming responses cannot starve thumbnail requests.
+app.use('/videos', (req, res, next) => {
+  if (req.method === 'OPTIONS') return next();
+  const ext = path.extname(req.path || '').toLowerCase();
+  if (ext === '.webp') {
+    return imageLimiter.middleware(req, res, next);
+  }
+  return videoStreamLimiter.middleware(req, res, next);
+});
 
 app.use('/videos', async (req, res, next) => {
   if (req.method === 'OPTIONS') {
@@ -862,6 +882,7 @@ ensureDirectories()
     const server = app.listen(PORT, '0.0.0.0', () => {
       console.log(`[Image Service] Server started on port ${PORT}`);
       console.log(`[Image Service] Concurrency limiter: max_concurrent=${MAX_CONCURRENT}, max_queued=${MAX_QUEUED}, timeout=${QUEUE_TIMEOUT_MS}ms`);
+      console.log(`[Image Service] Video stream limiter: max_concurrent=${MAX_CONCURRENT_VIDEO_STREAMS}, max_queued=${MAX_QUEUED_VIDEO_STREAMS}, timeout=${VIDEO_QUEUE_TIMEOUT_MS}ms`);
       console.log(`[Image Service] Processing queues: images=${MAX_CONCURRENT_IMAGE_PROCESSING}, videos=${MAX_CONCURRENT_VIDEO_PROCESSING}`);
 
       if (process.env.NODE_ENV === 'production') {
