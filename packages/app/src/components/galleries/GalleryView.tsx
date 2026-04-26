@@ -218,7 +218,7 @@ export default function GalleryView({ gallery, photos: initialPhotos, userId, in
                       <Settings className="w-4 h-4" />
                     </Button>
                   </DropdownMenuTrigger>
-                  <DropdownMenuContent align="end" className="w-64">
+                  <DropdownMenuContent align="end" className="w-56">
                     {photos.length > 0 && (
                       <DropdownMenuItem onClick={() => setShowCoverSelector(true)}>
                         <ImageIcon className="w-4 h-4" />
@@ -231,22 +231,17 @@ export default function GalleryView({ gallery, photos: initialPhotos, userId, in
                         if (!togglingPublicUpload) handleTogglePublicUpload()
                       }}
                       disabled={togglingPublicUpload}
-                      className="justify-between gap-6"
+                      className="justify-between"
+                      aria-checked={allowPublicUpload}
+                      role="menuitemcheckbox"
                     >
-                      <div className="flex flex-col">
-                        <span className="text-foreground">Public Uploads</span>
-                        <span className="text-xs text-muted-foreground">
-                          {allowPublicUpload ? "Anyone with the link can upload" : "Only you can upload"}
-                        </span>
-                      </div>
+                      <span>Allow Public Uploads</span>
                       <Switch
                         checked={allowPublicUpload}
-                        onCheckedChange={() => {
-                          if (!togglingPublicUpload) handleTogglePublicUpload()
-                        }}
                         disabled={togglingPublicUpload}
-                        onClick={(e) => e.stopPropagation()}
-                        aria-label="Toggle public uploads"
+                        tabIndex={-1}
+                        aria-hidden="true"
+                        className="pointer-events-none"
                       />
                     </DropdownMenuItem>
                     <DropdownMenuSeparator />
