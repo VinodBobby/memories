@@ -725,6 +725,68 @@ app.use('/videos', async (req, res, next) => {
   }
 });
 
+// Delete processed + video files for a list of relative paths.
+// Never touches UPLOAD_DIR — originals are retained.
+app.delete('/api/files', authenticatePurgeRequest, async (req, res) => {
+  try {
+    const body = (req.body ?? {}) as {
+      processedPaths?: unknown;
+      videoPaths?: unknown;
+    };
+
+    const processedPaths = Array.isArray(body.processedPaths)
+      ? body.processedPaths.filter((p): p is string => typeof p === 'string' && p.length > 0)
+      : [];
+    const videoPaths = Array.isArray(body.videoPaths)
+      ? body.videoPaths.filter((p): p is string => typeof p === 'string' && p.length > 0)
+      : [];
+
+    if (processedPaths.length === 0 && videoPaths.length === 0) {
+      return res.status(400).json({ error: 'No paths provided' });
+    }
+
+    type Result = { path: string; dir: 'processed' | 'videos'; deleted: boolean; error?: string };
+    const results: Result[] = [];
+
+    async function deleteFrom(baseDir: string, label: 'processed' | 'videos', relPath: string) {
+      const resolvedDir = path.resolve(baseDir);
+      const resolved = path.resolve(path.join(baseDir, relPath));
+      if (!resolved.startsWith(resolvedDir + path.sep) && resolved !== resolvedDir) {
+        results.push({ path: relPath, dir: label, deleted: false, error: 'Path outside allowed directory' });
+        return;
+      }
+      try {
+        await fs.unlink(resolved);
+        results.push({ path: relPath, dir: label, deleted: true });
+      } catch (err) {
+        const e = err as NodeJS.ErrnoException;
+        // ENOENT is fine — the file is already gone, which is the desired end state.
+        if (e?.code === 'ENOENT') {
+          results.push({ path: relPath, dir: label, deleted: true });
+          return;
+        }
+        results.push({ path: relPath, dir: label, deleted: false, error: e?.message || 'Unknown error' });
+      }
+    }
+
+    for (const p of processedPaths) {
+      await deleteFrom(PROCESSED_DIR, 'processed', p);
+    }
+    for (const p of videoPaths) {
+      await deleteFrom(VIDEO_DIR, 'videos', p);
+    }
+
+    const allOk = results.every((r) => r.deleted);
+    res.status(allOk ? 200 : 207).json({ success: allOk, results });
+  } catch (error) {
+    console.error('[Image Service] File delete error:', error);
+    res.status(500).json({
+      error: 'Failed to delete files',
+      details: error instanceof Error ? error.message : 'Unknown error',
+    });
+  }
+});
+
 app.post('/api/cache/purge', authenticatePurgeRequest, async (req, res) => {
   try {
     const { paths, purgeAll } = req.body;

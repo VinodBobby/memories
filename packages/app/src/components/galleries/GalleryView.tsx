@@ -2,7 +2,7 @@
 
 import { useState, useMemo, useEffect } from "react"
 import { useRouter } from "next/navigation"
-import { Share2, Trash2, Settings, ImageIcon } from "lucide-react"
+import { Share2, Trash2, Settings, ImageIcon, Globe } from "lucide-react"
 import type { Gallery, Photo } from "@memories/shared"
 import HeaderWithProfile from "@/components/layout/HeaderWithProfile"
 import PhotoGrid from "@/components/photos/PhotoGrid"
@@ -120,20 +120,23 @@ export default function GalleryView({ gallery, photos: initialPhotos, userId, in
   }
 
   const handleTogglePublicUpload = async () => {
+    // Optimistic flip — the switch animates immediately; we revert only on failure.
+    const next = !allowPublicUpload
+    setAllowPublicUpload(next)
     setTogglingPublicUpload(true)
     try {
       const response = await fetch(`/api/galleries/${gallery.id}`, {
         method: "PATCH",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ allow_public_upload: !allowPublicUpload }),
+        body: JSON.stringify({ allow_public_upload: next }),
       })
-      if (response.ok) {
-        setAllowPublicUpload(!allowPublicUpload)
-      } else {
-        const data = await response.json()
+      if (!response.ok) {
+        setAllowPublicUpload(!next)
+        const data = await response.json().catch(() => ({}))
         setError({ isOpen: true, message: data.error || "Failed to update setting" })
       }
     } catch {
+      setAllowPublicUpload(!next)
       setError({ isOpen: true, message: "Failed to update setting" })
     } finally {
       setTogglingPublicUpload(false)
@@ -191,11 +194,22 @@ export default function GalleryView({ gallery, photos: initialPhotos, userId, in
           <div className="flex items-center justify-between mb-6">
             <div>
               <h2 className="text-2xl font-semibold text-foreground">Gallery Cover Media</h2>
-              {gallery.event_date && (
-                <p className="text-sm text-muted-foreground mt-1">
-                  Event Date: {new Date(gallery.event_date).toLocaleDateString()}
-                </p>
-              )}
+              <div className="flex items-center gap-2 mt-1 flex-wrap">
+                {gallery.event_date && (
+                  <p className="text-sm text-muted-foreground">
+                    Event Date: {new Date(gallery.event_date).toLocaleDateString()}
+                  </p>
+                )}
+                {allowPublicUpload && (
+                  <span
+                    className="inline-flex items-center gap-1 rounded-full bg-secondary text-secondary-foreground px-2 py-0.5 text-xs font-medium"
+                    title="Anyone with the link can upload to this gallery"
+                  >
+                    <Globe className="w-3 h-3" />
+                    Open for contributions
+                  </span>
+                )}
+              </div>
             </div>
             <div className="flex gap-2 flex-wrap">
               <Button
@@ -230,7 +244,6 @@ export default function GalleryView({ gallery, photos: initialPhotos, userId, in
                         e.preventDefault()
                         if (!togglingPublicUpload) handleTogglePublicUpload()
                       }}
-                      disabled={togglingPublicUpload}
                       className="justify-between"
                       aria-checked={allowPublicUpload}
                       role="menuitemcheckbox"
@@ -238,7 +251,6 @@ export default function GalleryView({ gallery, photos: initialPhotos, userId, in
                       <span>Allow Public Uploads</span>
                       <Switch
                         checked={allowPublicUpload}
-                        disabled={togglingPublicUpload}
                         tabIndex={-1}
                         aria-hidden="true"
                         className="pointer-events-none"

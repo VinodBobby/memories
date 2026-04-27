@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { createAuthServer } from '@/lib/auth/server';
 import { isAdmin } from '@/lib/auth/roles';
+import { collectMediaAssets, purgeAndDeleteAssets } from '@/lib/image-service';
 
 export async function PATCH(
   request: NextRequest,
@@ -112,6 +113,13 @@ export async function DELETE(
       );
     }
 
+    // Collect media paths before soft-deleting so we can purge CDN and unlink files after.
+    const { data: childPhotos } = await auth
+      .from('photos')
+      .select('webp_path, thumbnail_path, video_path, mime_type, media_type')
+      .eq('gallery_id', id)
+      .eq('is_deleted', false);
+
     // Soft delete the gallery
     const { error: deleteError } = await auth
       .from('galleries')
@@ -138,6 +146,20 @@ export async function DELETE(
     if (photosDeleteError) {
       // Log error but don't fail the request
       console.error('Error deleting photos:', photosDeleteError);
+    }
+
+    // Purge CDN cache and remove processed/video derivatives from disk.
+    // Originals in uploads/ are retained. Best-effort: failures do not roll back the DB.
+    if (childPhotos && childPhotos.length > 0) {
+      const assets = collectMediaAssets(
+        childPhotos as Parameters<typeof collectMediaAssets>[0],
+        {
+          imageServiceUrl:
+            process.env.NEXT_PUBLIC_IMAGE_SERVICE_URL || 'http://localhost:8081',
+          cdnUrl: process.env.NEXT_PUBLIC_CDN_URL,
+        },
+      );
+      await purgeAndDeleteAssets(assets);
     }
 
     return NextResponse.json({ success: true });

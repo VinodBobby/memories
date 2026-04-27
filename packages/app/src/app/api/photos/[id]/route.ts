@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { createAuthServer } from '@/lib/auth/server';
+import { collectMediaAssets, purgeAndDeleteAssets } from '@/lib/image-service';
 
 export async function DELETE(
   request: NextRequest,
@@ -20,7 +21,7 @@ export async function DELETE(
     const [photoResult, userRoleResult] = await Promise.all([
       auth
         .from('photos')
-        .select('user_id, gallery_id')
+        .select('user_id, gallery_id, webp_path, thumbnail_path, video_path, mime_type, media_type')
         .eq('id', id)
         .eq('is_deleted', false)
         .single(),
@@ -80,6 +81,18 @@ export async function DELETE(
     if (deleteError) {
       return NextResponse.json({ error: deleteError.message }, { status: 500 });
     }
+
+    // Purge CDN cache and remove processed/video derivatives from disk.
+    // Originals in uploads/ are retained. Best-effort: failures do not roll back the DB.
+    const assets = collectMediaAssets(
+      [photo as Parameters<typeof collectMediaAssets>[0][number]],
+      {
+        imageServiceUrl:
+          process.env.NEXT_PUBLIC_IMAGE_SERVICE_URL || 'http://localhost:8081',
+        cdnUrl: process.env.NEXT_PUBLIC_CDN_URL,
+      },
+    );
+    await purgeAndDeleteAssets(assets);
 
     return NextResponse.json({ success: true });
   } catch (error) {

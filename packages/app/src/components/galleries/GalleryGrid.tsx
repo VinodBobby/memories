@@ -5,7 +5,7 @@ import type React from "react"
 import { useState } from "react"
 import Link from "next/link"
 import { useRouter } from "next/navigation"
-import { Share2, Trash2 } from "lucide-react"
+import { Share2, Trash2, Globe } from "lucide-react"
 import { Card, CardContent } from "@/components/ui/card"
 import { Button } from "@/components/ui/button"
 import ShareGalleryModal from "@/components/galleries/ShareGalleryModal"
@@ -143,11 +143,22 @@ export default function GalleryGrid({ galleries, userRole, currentUserId, onGall
                   <p className="text-sm text-muted-foreground">
                     {gallery.photoCount === 1 ? "1 media" : `${gallery.photoCount || 0} media`}
                   </p>
-                  {gallery.event_date && (
-                    <p className="text-xs text-muted-foreground">
-                      {new Date(gallery.event_date).toLocaleDateString()}
-                    </p>
-                  )}
+                  <div className="flex items-center gap-2 flex-wrap">
+                    {gallery.event_date && (
+                      <p className="text-xs text-muted-foreground">
+                        {new Date(gallery.event_date).toLocaleDateString()}
+                      </p>
+                    )}
+                    {gallery.allow_public_upload && (
+                      <span
+                        className="inline-flex items-center gap-1 rounded-full bg-secondary text-secondary-foreground px-2 py-0.5 text-[11px] font-medium"
+                        title="Anyone with the link can upload to this gallery"
+                      >
+                        <Globe className="w-3 h-3" />
+                        Open
+                      </span>
+                    )}
+                  </div>
                 </div>
               </CardContent>
             </Card>
