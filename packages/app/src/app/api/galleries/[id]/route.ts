@@ -1,4 +1,4 @@
-import { NextRequest, NextResponse } from 'next/server';
+import { NextRequest, NextResponse, after } from 'next/server';
 import { createAuthServer } from '@/lib/auth/server';
 import { isAdmin } from '@/lib/auth/roles';
 import { collectMediaAssets, purgeAndDeleteAssets } from '@/lib/image-service';
@@ -148,8 +148,9 @@ export async function DELETE(
       console.error('Error deleting photos:', photosDeleteError);
     }
 
-    // Purge CDN cache and remove processed/video derivatives from disk.
-    // Originals in uploads/ are retained. Best-effort: failures do not roll back the DB.
+    // Purge CDN cache and remove processed/video derivatives from disk AFTER responding.
+    // Originals in uploads/ are retained. The response does not wait on purge/unlink,
+    // so a slow image service or CDN can't cause the client to retry and see "Gallery not found".
     if (childPhotos && childPhotos.length > 0) {
       const assets = collectMediaAssets(
         childPhotos as Parameters<typeof collectMediaAssets>[0],
@@ -159,7 +160,13 @@ export async function DELETE(
           cdnUrl: process.env.NEXT_PUBLIC_CDN_URL,
         },
       );
-      await purgeAndDeleteAssets(assets);
+      after(async () => {
+        try {
+          await purgeAndDeleteAssets(assets);
+        } catch (err) {
+          console.error('[gallery delete] background purge/unlink failed:', err);
+        }
+      });
     }
 
     return NextResponse.json({ success: true });
