@@ -53,6 +53,7 @@ export default function PhotoGrid({
     photo: null,
   });
   const [error, setError] = useState<{ isOpen: boolean; message: string }>({ isOpen: false, message: '' });
+  const [videoThumbErrors, setVideoThumbErrors] = useState<Set<string>>(new Set());
   const [visibleCount, setVisibleCount] = useState(BATCH_SIZE);
   const sentinelRef = useRef<HTMLDivElement>(null);
   const router = useRouter();
@@ -224,15 +225,37 @@ export default function PhotoGrid({
             className="group relative break-inside-avoid overflow-hidden rounded-lg shadow-md hover:shadow-lg transition-shadow bg-muted"
           >
             <div className="relative w-full">
-              <QueuedImage
-                src={photo.src || '/placeholder.svg'}
-                alt={photo.original_filename}
-                priority={photo.isVideo ? 0 : 10}
-                className="w-full h-auto object-cover group-hover:scale-105 transition-transform duration-300"
-                style={{
-                  aspectRatio: photo.aspectRatio || 1,
-                }}
-              />
+              {photo.isVideo && (!photo.src || videoThumbErrors.has(photo.id)) ? (
+                <div
+                  className="w-full h-auto flex items-center justify-center bg-gradient-to-br from-slate-800 to-slate-900 text-white/80"
+                  style={{ aspectRatio: photo.aspectRatio || 1 }}
+                  role="img"
+                  aria-label={photo.original_filename}
+                >
+                  <Play className="w-12 h-12 opacity-80" fill="currentColor" />
+                </div>
+              ) : (
+                <QueuedImage
+                  src={photo.src || '/placeholder.svg'}
+                  alt={photo.original_filename}
+                  priority={photo.isVideo ? 0 : 10}
+                  className="w-full h-auto object-cover group-hover:scale-105 transition-transform duration-300"
+                  style={{
+                    aspectRatio: photo.aspectRatio || 1,
+                  }}
+                  onError={
+                    photo.isVideo
+                      ? () =>
+                          setVideoThumbErrors((prev) => {
+                            if (prev.has(photo.id)) return prev;
+                            const next = new Set(prev);
+                            next.add(photo.id);
+                            return next;
+                          })
+                      : undefined
+                  }
+                />
+              )}
               {photo.isCover && (
                 <div className="absolute top-2 left-2 bg-primary text-primary-foreground text-xs font-semibold px-2 py-1 rounded">
                   Cover

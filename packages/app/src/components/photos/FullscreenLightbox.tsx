@@ -243,7 +243,6 @@ export default function FullscreenLightbox({
               src={currentPhoto.videoSrc}
               controls
               autoPlay
-              preload="metadata"
               className="object-contain"
               style={{
                 width: '100vw',
@@ -253,6 +252,7 @@ export default function FullscreenLightbox({
               onLoadStart={() => setIsVideoLoading(true)}
               onWaiting={() => setIsVideoLoading(true)}
               onStalled={() => setIsVideoLoading(true)}
+              onLoadedMetadata={() => setIsVideoLoading(false)}
               onCanPlay={() => setIsVideoLoading(false)}
               onPlaying={() => setIsVideoLoading(false)}
               onError={() => setIsVideoLoading(false)}
