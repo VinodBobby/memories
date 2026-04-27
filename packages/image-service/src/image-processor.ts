@@ -7,11 +7,11 @@ import type { ImageProcessingResult } from '@memories/shared';
 import { isRawFormat, convertRawToProcessable } from './raw-converter';
 import { sanitizeFilename } from './filename-utils';
 
-const THUMBNAIL_WIDTH = 300;
-const THUMBNAIL_HEIGHT = 300;
+const THUMBNAIL_WIDTH = 600;
+const THUMBNAIL_HEIGHT = 600;
 const WEBP_QUALITY = 85; // Default quality for large images
 const WEBP_QUALITY_SMALL = 100; // Keep small images at full quality
-const THUMBNAIL_QUALITY = 85; // Default quality for large thumbnails
+const THUMBNAIL_QUALITY = 90; // Default quality for large thumbnails
 const THUMBNAIL_QUALITY_SMALL = 100; // Keep small-image thumbnails at full quality
 const MAX_WEBP_WIDTH = 1920; // Max width for full-size WebP to reduce file size
 const MAX_WEBP_HEIGHT = 1920; // Max height for full-size WebP

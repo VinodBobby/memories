@@ -6,8 +6,9 @@ import { execa } from 'execa';
 import type { VideoProcessingResult } from '@memories/shared';
 import { sanitizeFilename } from './filename-utils';
 
-const THUMBNAIL_WIDTH = 300;
-const THUMBNAIL_HEIGHT = 300;
+const THUMBNAIL_WIDTH = 600;
+const THUMBNAIL_HEIGHT = 600;
+const THUMBNAIL_QUALITY = 90;
 
 export const SUPPORTED_VIDEO_EXTENSIONS = [
   'mp4', 'mov', 'webm', 'avi', 'mkv', 'm4v', 'wmv', 'flv', '3gp',
@@ -162,7 +163,7 @@ export async function processVideo(
   // Convert thumbnail to WebP using Sharp for consistency
   const sharp = (await import('sharp')).default;
   await sharp(thumbnailTempPath)
-    .webp({ quality: 85, effort: 4 })
+    .webp({ quality: THUMBNAIL_QUALITY, effort: 4 })
     .toFile(thumbnailPath);
   await fs.unlink(thumbnailTempPath).catch(() => {});
 
