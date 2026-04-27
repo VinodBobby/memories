@@ -4,6 +4,7 @@ type PhotoPaths = {
   video_path?: string | null;
   mime_type?: string | null;
   media_type?: string | null;
+  metadata?: Record<string, unknown> | null;
 };
 
 export type MediaAssets = {
@@ -28,15 +29,21 @@ export function collectMediaAssets(
   const base = opts.cdnUrl || opts.imageServiceUrl;
 
   for (const photo of photos) {
+    const metadataVideoPath =
+      typeof photo.metadata?.video_path === 'string' ? photo.metadata.video_path : null;
+    const metadataMediaType =
+      typeof photo.metadata?.media_type === 'string' ? photo.metadata.media_type : null;
+    const videoPath = photo.video_path || metadataVideoPath;
     const isVideo =
       photo.media_type === 'video' ||
       !!photo.mime_type?.startsWith('video/') ||
-      !!photo.video_path;
+      metadataMediaType === 'video' ||
+      !!videoPath;
 
     if (isVideo) {
-      if (photo.video_path) {
-        videoPaths.add(photo.video_path);
-        cdnUrls.add(`${base}/videos/${photo.video_path}`);
+      if (videoPath) {
+        videoPaths.add(videoPath);
+        cdnUrls.add(`${base}/videos/${videoPath}`);
       }
       if (photo.thumbnail_path) {
         videoPaths.add(photo.thumbnail_path);
