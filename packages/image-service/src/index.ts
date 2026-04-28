@@ -17,6 +17,8 @@ const app = express();
 const PORT = parseInt(process.env.PORT || '8081', 10);
 const INSTANCE_ID = process.env.INSTANCE_ID || process.env.HOSTNAME || 'unknown';
 const PROCESSED_ASSET_CACHE_CONTROL = 'public, max-age=315360000, immutable';
+const SENTINEL_PROCESSED_FILE = '59046e6b-2977-4ae0-8e8a-30fc456f989e-luxury_body-thumb.webp';
+const SENTINEL_READ_TIMEOUT_MS = 2000;
 const UPLOAD_DIR = process.env.UPLOAD_DIR
   ? path.resolve(process.env.UPLOAD_DIR)
   : path.join(process.cwd(), 'uploads');
@@ -205,11 +207,17 @@ app.get('/health', async (req, res) => {
       checks: {
         database: string;
         disk: string;
+        processedFile: string;
         databaseError?: {
           message: string;
           code?: string;
           details?: string;
           hint?: string;
+        };
+        processedFileError?: {
+          message: string;
+          code?: string;
+          path: string;
         };
       };
     } = {
@@ -221,6 +229,7 @@ app.get('/health', async (req, res) => {
       checks: {
         database: 'unknown',
         disk: 'unknown',
+        processedFile: 'unknown',
       },
     };
 
@@ -272,6 +281,37 @@ app.get('/health', async (req, res) => {
       health.checks.disk = stats.every((stat) => stat !== null) ? 'ok' : 'error';
     } catch {
       health.checks.disk = 'error';
+    }
+
+    // Reads a hardcoded sentinel file directly from local disk. Bypasses any
+    // CDN in front of /processed/* so a stale CDN cache cannot mask a missing,
+    // unreadable, or truncated file at the origin.
+    try {
+      const sentinelPath = path.join(PROCESSED_DIR, SENTINEL_PROCESSED_FILE);
+      const controller = new AbortController();
+      const timeoutId = setTimeout(() => controller.abort(), SENTINEL_READ_TIMEOUT_MS);
+      try {
+        const buffer = await fs.readFile(sentinelPath, { signal: controller.signal });
+        if (buffer.length === 0) {
+          health.checks.processedFile = 'error';
+          health.checks.processedFileError = {
+            message: 'Sentinel file is empty',
+            path: SENTINEL_PROCESSED_FILE,
+          };
+        } else {
+          health.checks.processedFile = 'ok';
+        }
+      } finally {
+        clearTimeout(timeoutId);
+      }
+    } catch (error) {
+      const e = error as NodeJS.ErrnoException;
+      health.checks.processedFile = 'error';
+      health.checks.processedFileError = {
+        message: e?.message || 'Unknown error',
+        code: e?.code,
+        path: SENTINEL_PROCESSED_FILE,
+      };
     }
 
     const allChecksOk = Object.values(health.checks).every((check) => check === 'ok');
