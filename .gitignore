@@ -50,4 +50,5 @@ docker-compose.override.yml
 # Image service
 packages/image-service/uploads
 packages/image-service/processed
-
+packages/image-service/videos
+reports

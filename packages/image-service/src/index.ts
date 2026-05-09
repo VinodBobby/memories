@@ -6,6 +6,7 @@ import multer from 'multer';
 import cors from 'cors';
 import path from 'path';
 import fs from 'fs/promises';
+import { monitorEventLoopDelay } from 'perf_hooks';
 import { processImage } from './image-processor';
 import { processVideo, isVideoFile, SUPPORTED_VIDEO_MIMETYPES } from './video-processor';
 import { createPhotoRecord, createVideoRecord } from './db-client';
@@ -55,6 +56,209 @@ const imageQueue = new ProcessingQueue(MAX_CONCURRENT_IMAGE_PROCESSING, 'image')
 const videoQueue = new ProcessingQueue(MAX_CONCURRENT_VIDEO_PROCESSING, 'video');
 
 let seenCfRay = false;
+
+const eventLoopDelay = monitorEventLoopDelay({ resolution: 20 });
+eventLoopDelay.enable();
+
+type HealthResponse = {
+  status: string;
+  service: string;
+  timestamp: string;
+  uptime: number;
+  version: string;
+  checks: {
+    database: string;
+    disk: string;
+    processedFile: string;
+    databaseError?: {
+      message: string;
+      code?: string;
+      details?: string;
+      hint?: string;
+    };
+    processedFileError?: {
+      message: string;
+      code?: string;
+      path: string;
+    };
+  };
+};
+
+const requestMetrics = new Map<string, { count: number; durationMs: number }>();
+
+function normalizeMetricsPath(req: express.Request) {
+  if (req.path.startsWith('/processed/')) return '/processed/*';
+  if (req.path.startsWith('/videos/')) return '/videos/*';
+  if (req.path.startsWith('/api/files')) return '/api/files';
+  if (req.path.startsWith('/api/cache/purge')) return '/api/cache/purge';
+  if (req.path.startsWith('/api/upload/status')) return '/api/upload/status';
+  if (req.path.startsWith('/api/upload')) return '/api/upload';
+  return req.path || '/';
+}
+
+function recordRequestMetric(method: string, route: string, statusCode: number, durationMs: number) {
+  const key = `${method} ${route} ${statusCode}`;
+  const current = requestMetrics.get(key) || { count: 0, durationMs: 0 };
+  current.count++;
+  current.durationMs += durationMs;
+  requestMetrics.set(key, current);
+}
+
+function escapePrometheusLabel(value: string) {
+  return value.replace(/\\/g, '\\\\').replace(/"/g, '\\"').replace(/\n/g, '\\n');
+}
+
+async function buildReadinessHealth(): Promise<{ health: HealthResponse; statusCode: number }> {
+  const health: HealthResponse = {
+    status: 'ok',
+    service: 'image-service',
+    timestamp: new Date().toISOString(),
+    uptime: process.uptime(),
+    version: process.env.npm_package_version || '1.0.0',
+    checks: {
+      database: 'unknown',
+      disk: 'unknown',
+      processedFile: 'unknown',
+    },
+  };
+
+  try {
+    const { getClient } = await import('./db-client');
+    const db = getClient();
+
+    const galleriesResult = await db.from('galleries').select('id').limit(1);
+    const photosResult = await db.from('photos').select('id').limit(1);
+
+    const galleriesError = galleriesResult.error;
+    const photosError = photosResult.error;
+
+    if (galleriesError || photosError) {
+      const error = galleriesError || photosError;
+      const errorDetails = {
+        message: error?.message || 'Unknown database error',
+        code: error?.code,
+        details: error?.details,
+        hint: error?.hint,
+      };
+
+      console.error('[Readiness Check] Database query error:', errorDetails);
+      health.checks.database = 'error';
+      health.checks.databaseError = errorDetails;
+    } else {
+      health.checks.database = 'ok';
+    }
+  } catch (error) {
+    const errorMessage = error instanceof Error ? error.message : 'Unknown error';
+    const errorStack = error instanceof Error ? error.stack : undefined;
+    console.error('[Readiness Check] Database connection failed:', {
+      message: errorMessage,
+      stack: errorStack,
+    });
+    health.checks.database = 'error';
+    health.checks.databaseError = {
+      message: errorMessage,
+    };
+  }
+
+  try {
+    const stats = await Promise.all([
+      fs.stat(UPLOAD_DIR).catch(() => null),
+      fs.stat(PROCESSED_DIR).catch(() => null),
+      fs.stat(VIDEO_DIR).catch(() => null),
+    ]);
+    health.checks.disk = stats.every((stat) => stat !== null) ? 'ok' : 'error';
+  } catch {
+    health.checks.disk = 'error';
+  }
+
+  try {
+    const sentinelPath = path.join(PROCESSED_DIR, SENTINEL_PROCESSED_FILE);
+    const controller = new AbortController();
+    const timeoutId = setTimeout(() => controller.abort(), SENTINEL_READ_TIMEOUT_MS);
+    try {
+      const buffer = await fs.readFile(sentinelPath, { signal: controller.signal });
+      if (buffer.length === 0) {
+        health.checks.processedFile = 'error';
+        health.checks.processedFileError = {
+          message: 'Sentinel file is empty',
+          path: SENTINEL_PROCESSED_FILE,
+        };
+      } else {
+        health.checks.processedFile = 'ok';
+      }
+    } finally {
+      clearTimeout(timeoutId);
+    }
+  } catch (error) {
+    const e = error as NodeJS.ErrnoException;
+    health.checks.processedFile = 'error';
+    health.checks.processedFileError = {
+      message: e?.message || 'Unknown error',
+      code: e?.code,
+      path: SENTINEL_PROCESSED_FILE,
+    };
+  }
+
+  const allChecksOk = Object.values(health.checks).every((check) => check === 'ok');
+  return { health, statusCode: allChecksOk ? 200 : 503 };
+}
+
+function buildMetricsResponse() {
+  const lines: string[] = [];
+  const memory = process.memoryUsage();
+  const imageLimiterStats = imageLimiter.getStats();
+  const videoLimiterStats = videoStreamLimiter.getStats();
+  const imageQueueStats = imageQueue.getStats();
+  const videoQueueStats = videoQueue.getStats();
+
+  lines.push('# HELP image_service_uptime_seconds Process uptime in seconds.');
+  lines.push('# TYPE image_service_uptime_seconds gauge');
+  lines.push(`image_service_uptime_seconds ${process.uptime()}`);
+
+  lines.push('# HELP image_service_memory_bytes Node.js memory usage by type.');
+  lines.push('# TYPE image_service_memory_bytes gauge');
+  for (const [type, value] of Object.entries(memory)) {
+    lines.push(`image_service_memory_bytes{type="${escapePrometheusLabel(type)}"} ${value}`);
+  }
+
+  lines.push('# HELP image_service_event_loop_delay_seconds Event loop delay in seconds.');
+  lines.push('# TYPE image_service_event_loop_delay_seconds gauge');
+  lines.push(`image_service_event_loop_delay_seconds{stat="mean"} ${eventLoopDelay.mean / 1e9}`);
+  lines.push(`image_service_event_loop_delay_seconds{stat="max"} ${eventLoopDelay.max / 1e9}`);
+  lines.push(`image_service_event_loop_delay_seconds{stat="p99"} ${eventLoopDelay.percentile(99) / 1e9}`);
+
+  lines.push('# HELP image_service_limiter_requests Active and queued static asset requests.');
+  lines.push('# TYPE image_service_limiter_requests gauge');
+  lines.push(`image_service_limiter_requests{limiter="processed",state="active"} ${imageLimiterStats.active}`);
+  lines.push(`image_service_limiter_requests{limiter="processed",state="queued"} ${imageLimiterStats.queued}`);
+  lines.push(`image_service_limiter_requests{limiter="processed",state="max_concurrent"} ${imageLimiterStats.maxConcurrent}`);
+  lines.push(`image_service_limiter_requests{limiter="processed",state="max_queued"} ${imageLimiterStats.maxQueued}`);
+  lines.push(`image_service_limiter_requests{limiter="video",state="active"} ${videoLimiterStats.active}`);
+  lines.push(`image_service_limiter_requests{limiter="video",state="queued"} ${videoLimiterStats.queued}`);
+  lines.push(`image_service_limiter_requests{limiter="video",state="max_concurrent"} ${videoLimiterStats.maxConcurrent}`);
+  lines.push(`image_service_limiter_requests{limiter="video",state="max_queued"} ${videoLimiterStats.maxQueued}`);
+
+  lines.push('# HELP image_service_processing_queue Jobs in the upload processing queue.');
+  lines.push('# TYPE image_service_processing_queue gauge');
+  for (const stats of [imageQueueStats, videoQueueStats]) {
+    lines.push(`image_service_processing_queue{queue="${escapePrometheusLabel(stats.name)}",state="active"} ${stats.active}`);
+    lines.push(`image_service_processing_queue{queue="${escapePrometheusLabel(stats.name)}",state="queued"} ${stats.queued}`);
+    lines.push(`image_service_processing_queue{queue="${escapePrometheusLabel(stats.name)}",state="max_concurrent"} ${stats.maxConcurrent}`);
+  }
+
+  lines.push('# HELP image_service_http_requests_total Total HTTP responses by method, route, and status.');
+  lines.push('# TYPE image_service_http_requests_total counter');
+  lines.push('# HELP image_service_http_request_duration_ms_total Total HTTP response duration by method, route, and status.');
+  lines.push('# TYPE image_service_http_request_duration_ms_total counter');
+  for (const [key, value] of requestMetrics.entries()) {
+    const [method, route, status] = key.split(' ');
+    const labels = `method="${escapePrometheusLabel(method)}",route="${escapePrometheusLabel(route)}",status="${escapePrometheusLabel(status)}"`;
+    lines.push(`image_service_http_requests_total{${labels}} ${value.count}`);
+    lines.push(`image_service_http_request_duration_ms_total{${labels}} ${value.durationMs}`);
+  }
+
+  return `${lines.join('\n')}\n`;
+}
 
 // Ensure directories exist on startup
 async function ensureDirectories() {
@@ -120,6 +324,16 @@ app.use((_req, res, next) => {
   res.setHeader('X-Image-Service-Instance', INSTANCE_ID);
   next();
 });
+
+app.use((req, res, next) => {
+  const startedAt = process.hrtime.bigint();
+  res.on('finish', () => {
+    const durationMs = Number(process.hrtime.bigint() - startedAt) / 1_000_000;
+    recordRequestMetric(req.method, normalizeMetricsPath(req), res.statusCode, durationMs);
+  });
+  next();
+});
+
 function authenticatePurgeRequest(req: express.Request, res: express.Response, next: express.NextFunction) {
   const apiKey = req.headers['x-api-key'] || req.body.apiKey;
   const expectedKey = process.env.CACHE_PURGE_API_KEY;
@@ -196,127 +410,24 @@ const upload = multer({
   },
 });
 
-app.get('/health', async (req, res) => {
+app.get('/live', (_req, res) => {
+  res.json({
+    status: 'ok',
+    service: 'image-service',
+    timestamp: new Date().toISOString(),
+    uptime: process.uptime(),
+    version: process.env.npm_package_version || '1.0.0',
+  });
+});
+
+app.get('/metrics', (_req, res) => {
+  res.setHeader('Content-Type', 'text/plain; version=0.0.4; charset=utf-8');
+  res.send(buildMetricsResponse());
+});
+
+async function readinessHandler(_req: express.Request, res: express.Response) {
   try {
-    const health: {
-      status: string;
-      service: string;
-      timestamp: string;
-      uptime: number;
-      version: string;
-      checks: {
-        database: string;
-        disk: string;
-        processedFile: string;
-        databaseError?: {
-          message: string;
-          code?: string;
-          details?: string;
-          hint?: string;
-        };
-        processedFileError?: {
-          message: string;
-          code?: string;
-          path: string;
-        };
-      };
-    } = {
-      status: 'ok',
-      service: 'image-service',
-      timestamp: new Date().toISOString(),
-      uptime: process.uptime(),
-      version: process.env.npm_package_version || '1.0.0',
-      checks: {
-        database: 'unknown',
-        disk: 'unknown',
-        processedFile: 'unknown',
-      },
-    };
-
-    try {
-      const { getClient } = await import('./db-client');
-      const db = getClient();
-      
-      // Try both tables to ensure database connectivity
-      const galleriesResult = await db.from('galleries').select('id').limit(1);
-      const photosResult = await db.from('photos').select('id').limit(1);
-      
-      const galleriesError = galleriesResult.error;
-      const photosError = photosResult.error;
-      
-      if (galleriesError || photosError) {
-        const error = galleriesError || photosError;
-        const errorDetails = {
-          message: error?.message || 'Unknown database error',
-          code: error?.code,
-          details: error?.details,
-          hint: error?.hint,
-        };
-        
-        console.error('[Health Check] Database query error:', errorDetails);
-        health.checks.database = 'error';
-        health.checks.databaseError = errorDetails;
-      } else {
-        health.checks.database = 'ok';
-      }
-    } catch (error) {
-      const errorMessage = error instanceof Error ? error.message : 'Unknown error';
-      const errorStack = error instanceof Error ? error.stack : undefined;
-      console.error('[Health Check] Database connection failed:', {
-        message: errorMessage,
-        stack: errorStack,
-      });
-      health.checks.database = 'error';
-      health.checks.databaseError = {
-        message: errorMessage,
-      };
-    }
-
-    try {
-      const stats = await Promise.all([
-        fs.stat(UPLOAD_DIR).catch(() => null),
-        fs.stat(PROCESSED_DIR).catch(() => null),
-        fs.stat(VIDEO_DIR).catch(() => null),
-      ]);
-      health.checks.disk = stats.every((stat) => stat !== null) ? 'ok' : 'error';
-    } catch {
-      health.checks.disk = 'error';
-    }
-
-    // Reads a hardcoded sentinel file directly from local disk. Bypasses any
-    // CDN in front of /processed/* so a stale CDN cache cannot mask a missing,
-    // unreadable, or truncated file at the origin.
-    try {
-      const sentinelPath = path.join(PROCESSED_DIR, SENTINEL_PROCESSED_FILE);
-      const controller = new AbortController();
-      const timeoutId = setTimeout(() => controller.abort(), SENTINEL_READ_TIMEOUT_MS);
-      try {
-        const buffer = await fs.readFile(sentinelPath, { signal: controller.signal });
-        if (buffer.length === 0) {
-          health.checks.processedFile = 'error';
-          health.checks.processedFileError = {
-            message: 'Sentinel file is empty',
-            path: SENTINEL_PROCESSED_FILE,
-          };
-        } else {
-          health.checks.processedFile = 'ok';
-        }
-      } finally {
-        clearTimeout(timeoutId);
-      }
-    } catch (error) {
-      const e = error as NodeJS.ErrnoException;
-      health.checks.processedFile = 'error';
-      health.checks.processedFileError = {
-        message: e?.message || 'Unknown error',
-        code: e?.code,
-        path: SENTINEL_PROCESSED_FILE,
-      };
-    }
-
-    const allChecksOk = Object.values(health.checks).every((check) => check === 'ok');
-    const statusCode = allChecksOk ? 200 : 503;
-
+    const { health, statusCode } = await buildReadinessHealth();
     res.status(statusCode).json(health);
   } catch (error) {
     res.status(503).json({
@@ -326,7 +437,10 @@ app.get('/health', async (req, res) => {
       error: error instanceof Error ? error.message : 'Unknown error',
     });
   }
-});
+}
+
+app.get('/ready', readinessHandler);
+app.get('/health', readinessHandler);
 
 // Ensure CORS headers are set for upload endpoint (handles preflight)
 app.options('/api/upload', cors(corsOptions));

@@ -1,5 +1,3 @@
-version: '3.8'
-
 services:
   image-service:
     build:
@@ -17,34 +15,59 @@ services:
       - DATABASE_URL=${DATABASE_URL}
       - DATABASE_SERVICE_ROLE_KEY=${DATABASE_SERVICE_ROLE_KEY}
       - ALLOWED_ORIGINS=${ALLOWED_ORIGINS:-http://localhost:8080}
+      - MAX_CONCURRENT_IMAGE_REQUESTS=${MAX_CONCURRENT_IMAGE_REQUESTS:-100}
+      - MAX_QUEUED_IMAGE_REQUESTS=${MAX_QUEUED_IMAGE_REQUESTS:-1000}
+      - MAX_CONCURRENT_IMAGE_PROCESSING=${MAX_CONCURRENT_IMAGE_PROCESSING:-3}
+      - MAX_CONCURRENT_VIDEO_PROCESSING=${MAX_CONCURRENT_VIDEO_PROCESSING:-1}
+      - MAX_CONCURRENT_VIDEO_STREAMS=${MAX_CONCURRENT_VIDEO_STREAMS:-12}
+      - MAX_QUEUED_VIDEO_STREAMS=${MAX_QUEUED_VIDEO_STREAMS:-200}
+      - UV_THREADPOOL_SIZE=${UV_THREADPOOL_SIZE:-8}
+      - VIPS_CONCURRENCY=${VIPS_CONCURRENCY:-3}
+      - NODE_OPTIONS=${NODE_OPTIONS:---max-old-space-size=4096 --report-on-fatalerror --report-on-uncaught-exception --report-on-signal --report-directory=/app/reports}
     volumes:
       # Use environment variables for external drive paths, or default to local paths
       # Example: UPLOAD_VOLUME=/mnt/external-drive/uploads PROCESSED_VOLUME=/mnt/external-drive/processed
       - ${UPLOAD_VOLUME:-./packages/image-service/uploads}:${UPLOAD_DIR:-/app/uploads}
       - ${PROCESSED_VOLUME:-./packages/image-service/processed}:${PROCESSED_DIR:-/app/processed}
       - ${VIDEO_VOLUME:-./packages/image-service/videos}:${VIDEO_DIR:-/app/videos}
+      - ${REPORTS_VOLUME:-./reports}:/app/reports
     restart: unless-stopped
+    labels:
+      - autoheal=true
     # Resource limits and reservations
-    # Minimum: 1GB RAM, 1 CPU (for standard images only, no RAW)
-    # Recommended: 2GB RAM, 2 CPU (for production with occasional RAW)
-    # For heavy RAW workloads: 4GB RAM, 2-4 CPU
+    # Raspberry Pi 4 16GB profile: leave 2-4GB for OS, Docker, filesystem cache, and monitoring.
     # Note: For Docker Compose (not Swarm), use mem_limit and cpus directly
     # For Docker Swarm, use the deploy.resources section below
-    mem_limit: 2g
-    mem_reservation: 1g
-    cpus: 2
+    mem_limit: ${IMAGE_SERVICE_MEM_LIMIT:-12g}
+    mem_reservation: ${IMAGE_SERVICE_MEM_RESERVATION:-8g}
+    cpus: ${IMAGE_SERVICE_CPUS:-3.5}
     # Uncomment below for Docker Swarm mode:
     # deploy:
     #   resources:
     #     limits:
-    #       cpus: '2'
-    #       memory: 2G
+    #       cpus: '3.5'
+    #       memory: 12G
     #     reservations:
-    #       cpus: '1'
-    #       memory: 1G
+    #       cpus: '2'
+    #       memory: 8G
     healthcheck:
-      test: ["CMD", "curl", "-f", "http://localhost:8081/health"]
+      test: ["CMD", "curl", "-f", "http://localhost:8081/live"]
       interval: 30s
       timeout: 10s
       retries: 3
+      start_period: 30s
+    logging:
+      driver: local
+      options:
+        max-size: "20m"
+        max-file: "10"
 
+  autoheal:
+    image: willfarrell/autoheal:latest
+    restart: unless-stopped
+    environment:
+      - AUTOHEAL_CONTAINER_LABEL=autoheal
+      - AUTOHEAL_INTERVAL=30
+      - AUTOHEAL_START_PERIOD=60
+    volumes:
+      - /var/run/docker.sock:/var/run/docker.sock

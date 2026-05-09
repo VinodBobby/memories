@@ -84,12 +84,25 @@ For production deployments (Vercel, etc.), set environment variables in your dep
 | `DATABASE_SERVICE_ROLE_KEY` | Database service role key | Yes |
 | `PORT` | Service port | No (default: 8081) |
 | `NODE_ENV` | Node environment | No (default: development) |
-| `MAX_CONCURRENT_IMAGE_REQUESTS` | Max concurrent `GET /processed/*` handlers | No (default: 50) |
-| `MAX_QUEUED_IMAGE_REQUESTS` | Max requests waiting for a slot when at capacity | No (default: 2000) |
+| `MAX_CONCURRENT_IMAGE_REQUESTS` | Max concurrent `GET /processed/*` handlers | No (Docker default: 100) |
+| `MAX_QUEUED_IMAGE_REQUESTS` | Max requests waiting for a slot when at capacity | No (Docker default: 1000) |
+| `MAX_CONCURRENT_IMAGE_PROCESSING` | Max simultaneous image upload processing jobs | No (Docker default: 3) |
+| `MAX_CONCURRENT_VIDEO_PROCESSING` | Max simultaneous video transcode jobs | No (Docker default: 1) |
+| `MAX_CONCURRENT_VIDEO_STREAMS` | Max concurrent non-thumbnail video streams | No (Docker default: 12) |
+| `MAX_QUEUED_VIDEO_STREAMS` | Max video streams waiting for a slot | No (Docker default: 200) |
+| `UV_THREADPOOL_SIZE` | Node/libuv worker pool size | No (Docker default: 8) |
+| `VIPS_CONCURRENCY` | libvips worker concurrency used by Sharp | No (Docker default: 3) |
+| `NODE_OPTIONS` | Node memory and diagnostic report options | No |
+| `IMAGE_SERVICE_MEM_LIMIT` | Docker memory limit for image-service | No (default: 12g) |
+| `IMAGE_SERVICE_MEM_RESERVATION` | Docker memory reservation for image-service | No (default: 8g) |
+| `IMAGE_SERVICE_CPUS` | Docker CPU limit for image-service | No (default: 3.5) |
 | `UPLOAD_DIR` | Upload directory path (container path) | No (default: /app/uploads) |
 | `PROCESSED_DIR` | Processed images directory (container path) | No (default: /app/processed) |
+| `VIDEO_DIR` | Video directory path (container path) | No (default: /app/videos) |
 | `UPLOAD_VOLUME` | Host path for uploads (external drive) | No (default: ./packages/image-service/uploads) |
 | `PROCESSED_VOLUME` | Host path for processed images (external drive) | No (default: ./packages/image-service/processed) |
+| `VIDEO_VOLUME` | Host path for videos (external drive) | No (default: ./packages/image-service/videos) |
+| `REPORTS_VOLUME` | Host path for Node diagnostic reports | No (default: ./reports) |
 
 See [CDN vs image service](./cdn-vs-image-service.md) for how these interact with Cloudflare and the Next.js app.
 
@@ -127,4 +140,3 @@ For configuring external drives or network storage for image files, see:
 1. Check `docker-compose.yml` environment section
 2. Ensure variables are set in `.env.local` or passed via command line
 3. Restart containers after changing environment variables
-

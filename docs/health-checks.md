@@ -2,18 +2,36 @@
 
 Both services expose health check endpoints that can be used for monitoring, load balancing, and service discovery.
 
-## Image Service Health Check
+## Image Service Health Checks
 
-**Endpoint:** `GET /health`
+**Endpoints:**
+- `GET /live` - cheap liveness check for Docker container recovery
+- `GET /ready` - readiness check for monitoring and load balancers
+- `GET /health` - backward-compatible alias for `/ready`
+- `GET /metrics` - Prometheus-compatible runtime metrics
 
 **Port:** 8081
 
 **Example:**
 ```bash
+curl http://localhost:8081/live
+curl http://localhost:8081/ready
 curl http://localhost:8081/health
+curl http://localhost:8081/metrics
 ```
 
-**Response (200 OK):**
+**Liveness Response (200 OK):**
+```json
+{
+  "status": "ok",
+  "service": "image-service",
+  "timestamp": "2024-11-20T22:30:00.000Z",
+  "uptime": 123.45,
+  "version": "1.0.0"
+}
+```
+
+**Readiness Response (200 OK):**
 ```json
 {
   "status": "ok",
@@ -23,7 +41,8 @@ curl http://localhost:8081/health
   "version": "1.0.0",
   "checks": {
     "database": "ok",
-    "disk": "ok"
+    "disk": "ok",
+    "processedFile": "ok"
   }
 }
 ```
@@ -38,14 +57,18 @@ curl http://localhost:8081/health
   "version": "1.0.0",
   "checks": {
     "database": "error",
-    "disk": "ok"
+    "disk": "ok",
+    "processedFile": "ok"
   }
 }
 ```
 
 **Checks Performed:**
-- **Database**: Verifies connection to the database by querying the `galleries` table
-- **Disk**: Verifies that upload and processed directories are accessible
+- **Live**: verifies the Node process can respond without touching database or disk
+- **Database**: verifies connection by querying `galleries` and `photos`
+- **Disk**: verifies upload, processed, and video directories are accessible
+- **Processed file**: reads a sentinel processed asset directly from disk with a timeout
+- **Metrics**: exposes uptime, memory, event loop delay, request counters, limiter stats, and processing queue stats
 
 ## Next.js App Health Check
 
@@ -105,36 +128,39 @@ You can use these endpoints with monitoring tools:
 ```bash
 # Check both services
 curl http://localhost:8080/api/health
-curl http://localhost:8081/health
+curl http://localhost:8081/ready
 
 # Check with jq for formatted output
 curl -s http://localhost:8080/api/health | jq
-curl -s http://localhost:8081/health | jq
+curl -s http://localhost:8081/ready | jq
 ```
 
 ### Load Balancers
 
 These endpoints can be used as health checks for load balancers:
-- **Path**: `/health` (image service) or `/api/health` (Next.js app)
+- **Path**: `/ready` or `/health` (image service), `/api/health` (Next.js app)
 - **Expected Status**: 200 OK
 - **Unhealthy Status**: 503 Service Unavailable
 
 ### Docker Health Checks
 
-For Docker containers, you can use these endpoints in your healthcheck configuration:
+Docker should use `/live` so a transient database, disk sentinel, or external dependency issue does not create a restart loop:
 
 ```yaml
 healthcheck:
-  test: ["CMD", "curl", "-f", "http://localhost:8081/health"]
+  test: ["CMD", "curl", "-f", "http://localhost:8081/live"]
   interval: 30s
   timeout: 10s
   retries: 3
+  start_period: 30s
 ```
+
+The Compose stack also includes `autoheal`, which watches Docker health status and restarts containers labeled `autoheal=true` after Docker marks them unhealthy.
 
 ## Status Codes
 
-- **200 OK**: All checks passed, service is healthy
-- **503 Service Unavailable**: One or more checks failed, service is unhealthy
+- **200 OK**: Liveness passed, or all readiness checks passed
+- **503 Service Unavailable**: One or more readiness checks failed
 
 ## Response Fields
 
@@ -144,7 +170,6 @@ healthcheck:
 - **uptime**: Process uptime in seconds
 - **version**: Service version (from package.json)
 - **checks**: Object containing individual check results (`"ok"` or `"error"`)
-
 
 
 
