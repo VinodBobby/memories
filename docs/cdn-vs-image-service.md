@@ -165,7 +165,7 @@ NEXT_PUBLIC_IMAGE_SERVICE_URL=http://localhost:8081
 
 2. **CDN (recommended)** — Point `NEXT_PUBLIC_CDN_URL` at a Cloudflare-fronted hostname so repeat and geographic traffic is served from the edge. The image service still sends long-lived `Cache-Control` headers on `/processed/*`.
 
-3. **Origin (image service)** — `GET /processed/*` passes through a concurrency limiter before file I/O. Defaults: 50 concurrent in-flight requests, up to 2000 queued waiters, 10s queue wait timeout. Tune with `MAX_CONCURRENT_IMAGE_REQUESTS` and `MAX_QUEUED_IMAGE_REQUESTS`. `/health` and `/api/upload` are not limited.
+3. **Origin (image service)** — `GET /processed/*` passes through a concurrency limiter before file I/O. Defaults: 32 concurrent in-flight requests, up to 128 queued waiters, 10s queue wait timeout. Tune with `MAX_CONCURRENT_IMAGE_REQUESTS` and `MAX_QUEUED_IMAGE_REQUESTS`. `/health` and `/api/upload` are not limited.
 
 ### Client implementation (Next.js app)
 
@@ -252,5 +252,4 @@ curl -I -H 'Cache-Control: no-cache' 'https://your-image-host/processed/<file>.w
 Interpretation:
 - If `X-Image-Service-Instance` differs between a `200` and a `404`, requests are hitting **different origins**.
 - Fix by using a **single origin** or ensuring **shared persistent storage** for `PROCESSED_DIR` across all instances.
-
 

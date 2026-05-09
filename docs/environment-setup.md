@@ -84,8 +84,8 @@ For production deployments (Vercel, etc.), set environment variables in your dep
 | `DATABASE_SERVICE_ROLE_KEY` | Database service role key | Yes |
 | `PORT` | Service port | No (default: 8081) |
 | `NODE_ENV` | Node environment | No (default: development) |
-| `MAX_CONCURRENT_IMAGE_REQUESTS` | Max concurrent `GET /processed/*` handlers | No (Docker default: 100) |
-| `MAX_QUEUED_IMAGE_REQUESTS` | Max requests waiting for a slot when at capacity | No (Docker default: 1000) |
+| `MAX_CONCURRENT_IMAGE_REQUESTS` | Max concurrent `GET /processed/*` handlers | No (Docker default: 32) |
+| `MAX_QUEUED_IMAGE_REQUESTS` | Max requests waiting for a slot when at capacity | No (Docker default: 128) |
 | `MAX_CONCURRENT_IMAGE_PROCESSING` | Max simultaneous image upload processing jobs | No (Docker default: 3) |
 | `MAX_CONCURRENT_VIDEO_PROCESSING` | Max simultaneous video transcode jobs | No (Docker default: 1) |
 | `MAX_CONCURRENT_VIDEO_STREAMS` | Max concurrent non-thumbnail video streams | No (Docker default: 12) |

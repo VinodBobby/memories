@@ -30,8 +30,8 @@ const VIDEO_DIR = process.env.VIDEO_DIR
   ? path.resolve(process.env.VIDEO_DIR)
   : path.join(process.cwd(), 'videos');
 
-const MAX_CONCURRENT = parseInt(process.env.MAX_CONCURRENT_IMAGE_REQUESTS || '50', 10);
-const MAX_QUEUED = parseInt(process.env.MAX_QUEUED_IMAGE_REQUESTS || '2000', 10);
+const MAX_CONCURRENT = parseInt(process.env.MAX_CONCURRENT_IMAGE_REQUESTS || '32', 10);
+const MAX_QUEUED = parseInt(process.env.MAX_QUEUED_IMAGE_REQUESTS || '128', 10);
 const QUEUE_TIMEOUT_MS = 10_000;
 
 const MAX_CONCURRENT_VIDEO_STREAMS = parseInt(process.env.MAX_CONCURRENT_VIDEO_STREAMS || '8', 10);
