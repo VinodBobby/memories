@@ -176,83 +176,91 @@ jobs:
           echo "✅ Image pulled successfully"
 
       - name: Verify USB drive mount
-        timeout-minutes: 2
+        timeout-minutes: 1
+        env:
+          UPLOAD_VOLUME_SECRET: ${{ secrets.UPLOAD_VOLUME }}
+          UPLOAD_VOLUME_VAR: ${{ vars.UPLOAD_VOLUME }}
+          PROCESSED_VOLUME_SECRET: ${{ secrets.PROCESSED_VOLUME }}
+          PROCESSED_VOLUME_VAR: ${{ vars.PROCESSED_VOLUME }}
+          VIDEO_VOLUME_SECRET: ${{ secrets.VIDEO_VOLUME }}
+          VIDEO_VOLUME_VAR: ${{ vars.VIDEO_VOLUME }}
         run: |
-          set +e  # Don't exit on error immediately - we'll handle errors explicitly
-          
-          # Quick check if mount point exists
-          if [ ! -d "/media/usbdrive" ]; then
-            echo "::error::USB drive not mounted at /media/usbdrive"
-            echo "Please ensure the USB drive is mounted:"
-            echo "  mount | grep usbdrive"
-            exit 1
-          fi
+          set -euo pipefail
 
-          echo "✅ USB drive mount point exists at /media/usbdrive"
+          export UPLOAD_VOLUME="${UPLOAD_VOLUME_SECRET:-${UPLOAD_VOLUME_VAR:-/media/usbdrive/memories/uploads}}"
+          export PROCESSED_VOLUME="${PROCESSED_VOLUME_SECRET:-${PROCESSED_VOLUME_VAR:-/media/usbdrive/memories/processed}}"
+          export VIDEO_VOLUME="${VIDEO_VOLUME_SECRET:-${VIDEO_VOLUME_VAR:-/media/usbdrive/memories/videos}}"
 
-          # Quick test if mount point is accessible (with timeout)
-          if ! timeout 5 test -r /media/usbdrive 2>/dev/null; then
-            echo "::error::USB drive at /media/usbdrive is not readable"
-            exit 1
-          fi
+          find_mount_line_for_path() {
+            local target="$1"
+            awk -v p="$target" '
+              BEGIN { best_len=0; best="" }
+              {
+                mp=$2;
+                gsub(/\\040/, " ", mp);
+                if (index(p, mp) == 1 && length(mp) > best_len) {
+                  best_len=length(mp);
+                  best=$0;
+                }
+              }
+              END { if (best != "") print best }
+            ' /proc/mounts
+          }
 
-          # Quick filesystem check with timeout
-          echo "Checking filesystem status..."
-          timeout 10 df -h /media/usbdrive 2>&1 | head -3 || echo "::warning::df command timed out or failed (filesystem may be slow)"
+          check_mount_for_path() {
+            local label="$1"
+            local path="$2"
+            local mount_line mount_point fstype opts
 
-          # Quick directory listing test with timeout
-          echo "Testing directory access..."
-          if ! timeout 10 ls /media/usbdrive >/dev/null 2>&1; then
-            echo "::error::Cannot list USB drive contents - filesystem may have issues or is unresponsive"
-            exit 1
-          fi
-
-          echo "✅ USB drive is accessible"
-
-          # Simplified mount verification (non-blocking)
-          echo "::group::Mount Information"
-          MOUNT_INFO=$(timeout 5 mount | grep -F " on /media/usbdrive " 2>/dev/null | head -1 || true)
-          if [ -z "$MOUNT_INFO" ]; then
-            echo "::warning::Could not determine mount information (mount command may be slow)"
-          else
-            echo "Mount info: $MOUNT_INFO"
-            
-            # Quick filesystem type check
-            FS_TYPE=$(echo "$MOUNT_INFO" | awk '{print $5}' 2>/dev/null || echo "")
-            if [ -n "$FS_TYPE" ]; then
-              echo "Filesystem type: $FS_TYPE"
-              
-              # Quick NTFS check (non-blocking)
-              if echo "$FS_TYPE" | grep -qiE "fuseblk|ntfs|ntfs3"; then
-                echo "Detected NTFS filesystem"
-                
-                # Quick mount options check from /proc/mounts (faster than mount command)
-                PROC_MOUNT_LINE=$(timeout 2 grep -F " /media/usbdrive " /proc/mounts 2>/dev/null | head -1 || true)
-                if [ -n "$PROC_MOUNT_LINE" ]; then
-                  PROC_OPTS=$(echo "$PROC_MOUNT_LINE" | awk '{print $4}' 2>/dev/null || echo "")
-                  if [ -n "$PROC_OPTS" ]; then
-                    echo "Mount options: $PROC_OPTS"
-                    
-                    # Critical checks only (non-blocking)
-                    if echo "$PROC_OPTS" | grep -qE "(^|,)ro(,|$)"; then
-                      echo "::error::NTFS mount is read-only. Cannot write to drive."
-                      exit 1
-                    fi
-                    
-                    if ! echo "$PROC_OPTS" | grep -qE "(^|,)allow_other(,|$)"; then
-                      echo "::warning::NTFS mount missing allow_other option - Docker containers may not be able to access the drive"
-                      echo "Consider remounting with: mount -t ntfs-3g -o uid=0,gid=0,umask=022,allow_other,big_writes,windows_names /dev/XXX /media/usbdrive"
-                    else
-                      echo "✅ allow_other option found"
-                    fi
-                  fi
-                fi
-              fi
+            mount_line="$(find_mount_line_for_path "$path" || true)"
+            if [ -z "$mount_line" ]; then
+              echo "::error::No mounted filesystem found for $label path: $path"
+              echo "The deployment runner cannot see the storage mount in /proc/mounts."
+              exit 1
             fi
-          fi
+
+            mount_point="$(echo "$mount_line" | awk '{print $2}' | sed 's/\\040/ /g')"
+            fstype="$(echo "$mount_line" | awk '{print $3}')"
+            opts="$(echo "$mount_line" | awk '{print $4}')"
+
+            if [ "$mount_point" = "/" ] && echo "$path" | grep -qE "^/(media|mnt)/"; then
+              echo "::error::$label path is under $path, but no external mount covers it"
+              echo "Only the root filesystem matched in /proc/mounts; check the USB drive mount."
+              exit 1
+            fi
+
+            echo "$label path: $path"
+            echo "$label mount: $mount_point (type: $fstype)"
+            echo "$label mount options: $opts"
+
+            if echo "$opts" | grep -qE "(^|,)ro(,|$)"; then
+              echo "::error::$label storage is mounted read-only at $mount_point"
+              exit 1
+            fi
+
+            if echo "$fstype" | grep -qiE "fuseblk|ntfs|ntfs3" && ! echo "$opts" | grep -qE "(^|,)allow_other(,|$)"; then
+              echo "::warning::$label NTFS/FUSE mount is missing allow_other; Docker may not be able to access it"
+              echo "Consider remounting with: uid=0,gid=0,umask=022,allow_other,big_writes,windows_names"
+            fi
+          }
+
+          echo "::group::Configured storage paths"
+          echo "UPLOAD_VOLUME: $UPLOAD_VOLUME"
+          echo "PROCESSED_VOLUME: $PROCESSED_VOLUME"
+          echo "VIDEO_VOLUME: $VIDEO_VOLUME"
           echo "::endgroup::"
 
-          set -e  # Re-enable exit on error
+          echo "::group::Storage mount entries"
+          grep -E "(/media|/mnt|usbdrive|memories)" /proc/mounts || true
+          echo "::endgroup::"
+
+          echo "::group::Mount preflight"
+          check_mount_for_path "uploads" "$UPLOAD_VOLUME"
+          check_mount_for_path "processed" "$PROCESSED_VOLUME"
+          check_mount_for_path "videos" "$VIDEO_VOLUME"
+          echo "::endgroup::"
+
+          echo "✅ Mount preflight passed without blocking on direct drive reads"
 
       - name: Create storage directories on USB drive
         timeout-minutes: 2
