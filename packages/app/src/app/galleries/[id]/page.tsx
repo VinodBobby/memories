@@ -7,6 +7,8 @@ import GalleryView from '@/components/galleries/GalleryView';
 import { getPublicAppUrl, toHttpsIfPublic } from '@/lib/url';
 
 const databaseSchema = process.env.NEXT_PUBLIC_DATABASE_SCHEMA || 'api';
+const SOCIAL_IMAGE_WIDTH = 1200;
+const SOCIAL_IMAGE_HEIGHT = 630;
 
 function createServiceRoleClient() {
   const databaseUrl = process.env.NEXT_PUBLIC_DATABASE_URL;
@@ -40,18 +42,23 @@ function createServiceRoleClient() {
   }
 }
 
-function getPhotoUrl(photo: any): string {
-  const imageServiceUrl = process.env.NEXT_PUBLIC_IMAGE_SERVICE_URL || 'http://localhost:8081';
-  const cdnUrl = process.env.NEXT_PUBLIC_CDN_URL;
-  
-  if (cdnUrl && photo.webp_path) {
-    return `${cdnUrl}/processed/${photo.webp_path}`;
-  } else if (photo.webp_path) {
-    return `${imageServiceUrl}/processed/${photo.webp_path}`;
-  } else if (photo.storage_path) {
-    return `${imageServiceUrl}/${photo.storage_path}`;
+function isVideoPhoto(photo: any): boolean {
+  return (
+    photo.mime_type?.startsWith('video/') ||
+    (photo.metadata as Record<string, unknown> | null)?.media_type === 'video'
+  );
+}
+
+function getSocialImageUrl(photo: any): string {
+  if (isVideoPhoto(photo)) {
+    return '';
   }
-  return '';
+
+  const sourcePath = photo.webp_path || photo.thumbnail_path || photo.storage_path;
+  if (!sourcePath) return '';
+
+  const sourceToken = Buffer.from(sourcePath, 'utf8').toString('base64url');
+  return `${getPublicAppUrl()}/api/social-image/${sourceToken}.jpg`;
 }
 
 async function getGalleryMetadata(id: string, useServiceRole: boolean = false) {
@@ -116,9 +123,9 @@ async function getGalleryMetadata(id: string, useServiceRole: boolean = false) {
         }
 
         if (coverPhoto && !coverPhotoError) {
-          coverImageUrl = getPhotoUrl(coverPhoto);
-          coverImageWidth = coverPhoto.width;
-          coverImageHeight = coverPhoto.height;
+          coverImageUrl = getSocialImageUrl(coverPhoto);
+          coverImageWidth = SOCIAL_IMAGE_WIDTH;
+          coverImageHeight = SOCIAL_IMAGE_HEIGHT;
         }
       } catch (error) {
         if (useServiceRole) {
@@ -130,14 +137,13 @@ async function getGalleryMetadata(id: string, useServiceRole: boolean = false) {
     // If no cover photo, use first photo as fallback
     if (!coverImageUrl) {
       try {
-        const { data: firstPhoto, error: firstPhotoError } = await client
+        const { data: firstPhotos, error: firstPhotoError } = await client
           .from('photos')
           .select('*')
           .eq('gallery_id', id)
           .eq('is_deleted', false)
           .order('created_at', { ascending: true })
-          .limit(1)
-          .single();
+          .limit(10);
 
         if (firstPhotoError && useServiceRole) {
           console.error('[Metadata] Failed to fetch first photo with service role:', {
@@ -147,10 +153,12 @@ async function getGalleryMetadata(id: string, useServiceRole: boolean = false) {
           });
         }
 
+        const firstPhoto = firstPhotos?.find((photo: any) => !isVideoPhoto(photo));
+
         if (firstPhoto && !firstPhotoError) {
-          coverImageUrl = getPhotoUrl(firstPhoto);
-          coverImageWidth = firstPhoto.width;
-          coverImageHeight = firstPhoto.height;
+          coverImageUrl = getSocialImageUrl(firstPhoto);
+          coverImageWidth = SOCIAL_IMAGE_WIDTH;
+          coverImageHeight = SOCIAL_IMAGE_HEIGHT;
         }
       } catch (error) {
         if (useServiceRole) {
@@ -286,9 +294,11 @@ export async function generateMetadata({
   // Prepare image metadata
   const imageMetadata = absoluteImageUrl ? {
     url: absoluteImageUrl,
+    secureUrl: absoluteImageUrl,
     width: coverImageWidth || 1200,
     height: coverImageHeight || 630,
     alt: gallery.name,
+    type: 'image/jpeg',
   } : undefined;
 
   const metadata: Metadata = {
@@ -310,16 +320,9 @@ export async function generateMetadata({
       card: 'summary_large_image',
       title,
       description,
-      images: absoluteImageUrl ? [absoluteImageUrl] : [],
+      images: imageMetadata ? [imageMetadata] : [],
     },
   };
-
-  if (imageMetadata) {
-    metadata.other = {
-      'og:image:secure_url': imageMetadata.url,
-      'og:image:type': 'image/webp',
-    };
-  }
 
   return metadata;
 }
@@ -376,4 +379,3 @@ export default async function GalleryPage({
     />
   );
 }
-

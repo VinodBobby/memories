@@ -6,6 +6,7 @@ import multer from 'multer';
 import cors from 'cors';
 import path from 'path';
 import fs from 'fs/promises';
+import sharp from 'sharp';
 import { monitorEventLoopDelay } from 'perf_hooks';
 import { processImage } from './image-processor';
 import { processVideo, isVideoFile, SUPPORTED_VIDEO_MIMETYPES } from './video-processor';
@@ -18,6 +19,10 @@ const app = express();
 const PORT = parseInt(process.env.PORT || '8081', 10);
 const INSTANCE_ID = process.env.INSTANCE_ID || process.env.HOSTNAME || 'unknown';
 const PROCESSED_ASSET_CACHE_CONTROL = 'public, max-age=315360000, immutable';
+const SOCIAL_PREVIEW_PREFIX = 'social/';
+const SOCIAL_PREVIEW_WIDTH = 1200;
+const SOCIAL_PREVIEW_HEIGHT = 630;
+const SOCIAL_PREVIEW_QUALITY = 85;
 const SENTINEL_PROCESSED_FILE = '59046e6b-2977-4ae0-8e8a-30fc456f989e-luxury_body-thumb.webp';
 const SENTINEL_READ_TIMEOUT_MS = 2000;
 const UPLOAD_DIR = process.env.UPLOAD_DIR
@@ -582,6 +587,87 @@ function isConditionalRequestFresh(req: express.Request, etag: string, mtime: Da
   return false;
 }
 
+function isPathInsideDirectory(baseDir: string, targetPath: string) {
+  const relativePath = path.relative(path.resolve(baseDir), path.resolve(targetPath));
+  return Boolean(relativePath) && !relativePath.startsWith('..') && !path.isAbsolute(relativePath);
+}
+
+function parseSocialPreviewRequest(requestedFile: string) {
+  if (!requestedFile.startsWith(SOCIAL_PREVIEW_PREFIX) || !requestedFile.endsWith('.jpg')) {
+    return null;
+  }
+
+  const token = requestedFile.slice(SOCIAL_PREVIEW_PREFIX.length, -'.jpg'.length);
+  if (!/^[A-Za-z0-9_-]+$/.test(token)) {
+    return null;
+  }
+
+  let sourceFile: string;
+  try {
+    sourceFile = Buffer.from(token, 'base64url').toString('utf8');
+  } catch {
+    return null;
+  }
+
+  if (!sourceFile || sourceFile.includes('\0') || path.isAbsolute(sourceFile)) {
+    return null;
+  }
+
+  const sourcePath = path.resolve(PROCESSED_DIR, sourceFile);
+  if (!isPathInsideDirectory(PROCESSED_DIR, sourcePath)) {
+    return null;
+  }
+
+  return {
+    token,
+    sourcePath,
+    previewPath: path.resolve(PROCESSED_DIR, SOCIAL_PREVIEW_PREFIX, `${token}.jpg`),
+  };
+}
+
+async function getOrCreateSocialPreview(requestedFile: string) {
+  const preview = parseSocialPreviewRequest(requestedFile);
+  if (!preview) {
+    return null;
+  }
+
+  let sourceStats;
+  try {
+    sourceStats = await fs.stat(preview.sourcePath);
+  } catch {
+    return null;
+  }
+
+  if (!sourceStats.isFile()) {
+    return null;
+  }
+
+  try {
+    const previewStats = await fs.stat(preview.previewPath);
+    if (previewStats.isFile() && previewStats.mtimeMs >= sourceStats.mtimeMs) {
+      return { path: preview.previewPath, stats: previewStats };
+    }
+  } catch {
+    // Generate the preview below.
+  }
+
+  await fs.mkdir(path.dirname(preview.previewPath), { recursive: true });
+  await sharp(preview.sourcePath)
+    .rotate()
+    .resize(SOCIAL_PREVIEW_WIDTH, SOCIAL_PREVIEW_HEIGHT, {
+      fit: 'cover',
+      position: 'attention',
+    })
+    .jpeg({
+      quality: SOCIAL_PREVIEW_QUALITY,
+      mozjpeg: true,
+    })
+    .toFile(preview.previewPath);
+
+  const stats = await fs.stat(preview.previewPath);
+  return { path: preview.previewPath, stats };
+}
+
 app.use('/processed', (req, _res, next) => {
   if (!seenCfRay && req.headers['cf-ray']) {
     seenCfRay = true;
@@ -634,6 +720,18 @@ app.use('/processed', async (req, res, next) => {
     const resolvedDir = path.resolve(PROCESSED_DIR);
     if (!resolvedPath.startsWith(resolvedDir)) {
       return res.status(403).json({ error: 'Forbidden' });
+    }
+
+    const socialPreview = await getOrCreateSocialPreview(requestedFile);
+    if (socialPreview) {
+      const etag = `"${socialPreview.stats.mtime.getTime()}-${socialPreview.stats.size}"`;
+      setProcessedAssetHeaders(res, 'image/jpeg', socialPreview.stats, etag);
+
+      if (isConditionalRequestFresh(req, etag, socialPreview.stats.mtime)) {
+        return res.status(304).end();
+      }
+
+      return res.sendFile(socialPreview.path);
     }
 
     let stats;
