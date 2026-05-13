@@ -114,6 +114,26 @@ if [ "$MODE" = "--diagnose" ]; then
     df -h | grep -E "Filesystem|/media|/mnt" | head -5 || echo "No external mounts found"
     free -h 2>/dev/null || vm_stat | head -10 || echo "Cannot read memory info"
     echo ""
+
+    echo "=== Caddy Status ==="
+    if command -v caddy >/dev/null 2>&1; then
+        caddy version 2>/dev/null || true
+        if command -v systemctl >/dev/null 2>&1; then
+            systemctl is-active --quiet caddy && echo "caddy service is active" || echo "caddy service is not active"
+            journalctl -u caddy --since "10 minutes ago" --no-pager -n 50 2>/dev/null || echo "Cannot read caddy journal"
+        else
+            echo "systemctl not available; skipping caddy service status"
+        fi
+
+        if [ -r /etc/caddy/Caddyfile ]; then
+            caddy validate --config /etc/caddy/Caddyfile 2>&1 || echo "Caddy config validation failed"
+        else
+            echo "No readable /etc/caddy/Caddyfile found"
+        fi
+    else
+        echo "Caddy is not installed on this host"
+    fi
+    echo ""
     
     exit 0
 fi
@@ -438,4 +458,3 @@ echo "1. Test image service: curl http://localhost:8081/health"
 echo "2. Verify a processed image is accessible"
 echo "3. If issues persist, run: $0 --verify"
 echo ""
-

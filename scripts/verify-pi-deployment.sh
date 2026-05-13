@@ -263,6 +263,46 @@ else
 fi
 
 echo ""
+echo "10. Checking Caddy (if installed)..."
+echo "-----------------------------------"
+if command -v caddy &> /dev/null; then
+    echo -e "${GREEN}✓${NC} Caddy is installed"
+    caddy version 2>/dev/null || true
+
+    if command -v systemctl &> /dev/null; then
+        if systemctl is-enabled --quiet caddy 2>/dev/null; then
+            echo -e "${GREEN}✓${NC} Caddy service is enabled"
+        else
+            warn "Caddy service is not enabled"
+            echo "   Fix: sudo systemctl enable caddy"
+        fi
+
+        if systemctl is-active --quiet caddy 2>/dev/null; then
+            echo -e "${GREEN}✓${NC} Caddy service is running"
+        else
+            warn "Caddy service is not running"
+            echo "   Fix: sudo systemctl status caddy"
+            echo "   Logs: sudo journalctl -u caddy --since '10 minutes ago' --no-pager"
+        fi
+    else
+        warn "systemctl not available; skipping Caddy service status"
+    fi
+
+    if [ -r /etc/caddy/Caddyfile ]; then
+        if caddy validate --config /etc/caddy/Caddyfile >/dev/null 2>&1; then
+            echo -e "${GREEN}✓${NC} Caddy config validates"
+        else
+            warn "Caddy config validation failed"
+            echo "   Run: sudo caddy validate --config /etc/caddy/Caddyfile"
+        fi
+    else
+        warn "Cannot read /etc/caddy/Caddyfile"
+    fi
+else
+    echo "Caddy is not installed; skipping Caddy startup checks"
+fi
+
+echo ""
 echo "=========================================="
 echo "Verification Summary"
 echo "=========================================="
@@ -290,4 +330,3 @@ else
     echo "Please fix the errors above before deployment"
     exit 1
 fi
-
