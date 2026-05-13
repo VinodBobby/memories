@@ -157,6 +157,31 @@ healthcheck:
 
 The Compose stack also includes `autoheal`, which watches Docker health status and restarts containers labeled `autoheal=true` after Docker marks them unhealthy.
 
+### Caddy Active Health Checks
+
+This repository does not manage a Caddy container or Caddyfile. If Caddy is installed directly on the host, add an active upstream health check to the host's Caddyfile:
+
+```caddyfile
+images.example.com {
+    reverse_proxy localhost:8081 {
+        health_uri /live
+        health_interval 30s
+        health_timeout 5s
+    }
+}
+```
+
+Use `/live` for Caddy's upstream health check so Caddy only removes the origin when the process is not responding. Keep `/ready` or `/health` for external monitoring that should include database and storage readiness.
+
+Startup diagnostics include optional Caddy checks:
+
+```bash
+./scripts/verify-pi-deployment.sh
+./scripts/manage-volumes.sh --diagnose
+```
+
+The diagnostic script prints Caddy service status, recent `journalctl -u caddy` logs, and `caddy validate` output when Caddy is installed.
+
 ## Status Codes
 
 - **200 OK**: Liveness passed, or all readiness checks passed
@@ -170,6 +195,5 @@ The Compose stack also includes `autoheal`, which watches Docker health status a
 - **uptime**: Process uptime in seconds
 - **version**: Service version (from package.json)
 - **checks**: Object containing individual check results (`"ok"` or `"error"`)
-
 
 
