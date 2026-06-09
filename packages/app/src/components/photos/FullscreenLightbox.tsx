@@ -1,7 +1,7 @@
 'use client';
 
 import { useState, useEffect, useRef } from 'react';
-import { X, ChevronLeft, ChevronRight, Loader2 } from 'lucide-react';
+import { X, ChevronLeft, ChevronRight, Download, Loader2 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 
 interface Photo {
@@ -79,6 +79,11 @@ function isFullscreen(): boolean {
   );
 }
 
+function getDownloadUrl(src: string, name: string): string {
+  const params = new URLSearchParams({ src, filename: name });
+  return `/api/media/download?${params.toString()}`;
+}
+
 export default function FullscreenLightbox({
   photos,
   initialPhotoId,
@@ -97,6 +102,7 @@ export default function FullscreenLightbox({
   const [isVideoLoading, setIsVideoLoading] = useState(false);
 
   const currentPhoto = photos[currentIndex];
+  const downloadSrc = currentPhoto?.isVideo ? currentPhoto.videoSrc : currentPhoto?.src;
 
   // Request fullscreen on mount
   useEffect(() => {
@@ -231,6 +237,24 @@ export default function FullscreenLightbox({
       >
         <X className="w-6 h-6" />
       </Button>
+
+      {downloadSrc && (
+        <Button
+          asChild
+          size="icon"
+          variant="ghost"
+          className="absolute top-4 right-16 h-9 w-9 bg-black/35 text-white hover:bg-black/55 z-50"
+          aria-label="Download media"
+          title="Download"
+        >
+          <a
+            href={getDownloadUrl(downloadSrc, currentPhoto.name)}
+            onClick={(e) => e.stopPropagation()}
+          >
+            <Download className="w-5 h-5 drop-shadow" />
+          </a>
+        </Button>
+      )}
 
       {/* Main media */}
       <div
