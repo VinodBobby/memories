@@ -1,5 +1,8 @@
 import { NextRequest, NextResponse } from 'next/server';
+import { createClient } from '@supabase/supabase-js';
 import { createAuthServer } from '@/lib/auth/server';
+
+const databaseSchema = process.env.NEXT_PUBLIC_DATABASE_SCHEMA || 'api';
 
 type PhotoDownloadRow = {
   id: string;
@@ -12,6 +15,31 @@ type PhotoDownloadRow = {
   media_type?: string | null;
   metadata?: Record<string, unknown> | null;
 };
+
+function createServiceRoleClient() {
+  const databaseUrl = process.env.NEXT_PUBLIC_DATABASE_URL;
+  const serviceRoleKey = process.env.DATABASE_SERVICE_ROLE_KEY;
+
+  if (!databaseUrl || !serviceRoleKey) {
+    return null;
+  }
+
+  return createClient(databaseUrl, serviceRoleKey, {
+    db: {
+      schema: databaseSchema,
+    },
+    auth: {
+      autoRefreshToken: false,
+      persistSession: false,
+    },
+    global: {
+      headers: {
+        'Content-Profile': databaseSchema,
+        'Accept-Profile': databaseSchema,
+      },
+    },
+  });
+}
 
 function getMediaUrl(photo: PhotoDownloadRow): URL | null {
   const imageServiceUrl = process.env.NEXT_PUBLIC_IMAGE_SERVICE_URL || 'http://localhost:8081';
@@ -95,7 +123,8 @@ export async function GET(request: NextRequest) {
   }
 
   const auth = await createAuthServer();
-  const { data: photo, error: photoError } = await auth
+  const db = createServiceRoleClient() ?? auth;
+  const { data: photo, error: photoError } = await db
     .from('photos')
     .select('id, gallery_id, original_filename, storage_path, webp_path, video_path, mime_type, media_type, metadata')
     .eq('id', photoId)
@@ -106,7 +135,7 @@ export async function GET(request: NextRequest) {
     return NextResponse.json({ error: 'Media not found' }, { status: 404 });
   }
 
-  const { data: gallery, error: galleryError } = await auth
+  const { data: gallery, error: galleryError } = await db
     .from('galleries')
     .select('allow_downloads')
     .eq('id', photo.gallery_id)
@@ -117,6 +146,8 @@ export async function GET(request: NextRequest) {
     return NextResponse.json({ error: 'Gallery not found' }, { status: 404 });
   }
 
+  // Downloads are controlled at the gallery level. The photo id only selects
+  // which asset to serve after this owning-gallery permission check passes.
   if (!gallery.allow_downloads) {
     return NextResponse.json({ error: 'Downloads are disabled for this gallery' }, { status: 403 });
   }
@@ -138,7 +169,7 @@ export async function GET(request: NextRequest) {
   if (!assetResponse.ok || !assetResponse.body) {
     const status =
       assetResponse.status >= 400 && assetResponse.status <= 599 ? assetResponse.status : 502;
-    return NextResponse.json({ error: 'Media not found' }, { status });
+    return NextResponse.json({ error: 'Media asset not found' }, { status });
   }
 
   const contentType = assetResponse.headers.get('content-type') || 'application/octet-stream';
