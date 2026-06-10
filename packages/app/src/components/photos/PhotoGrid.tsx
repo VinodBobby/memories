@@ -25,6 +25,7 @@ interface PhotoGridProps {
   currentUserId?: string;
   galleryOwnerId?: string;
   userRole?: string | null;
+  allowDownloads?: boolean;
   onPhotoDeleted?: () => void;
 }
 
@@ -44,6 +45,7 @@ export default function PhotoGrid({
   currentUserId,
   galleryOwnerId,
   userRole,
+  allowDownloads = false,
   onPhotoDeleted,
 }: PhotoGridProps) {
   const [lightboxPhoto, setLightboxPhoto] = useState<{ photoId: string; autoplay: boolean } | null>(null);
@@ -329,6 +331,7 @@ export default function PhotoGrid({
           initialPhotoId={lightboxPhoto.photoId}
           onClose={() => setLightboxPhoto(null)}
           autoplay={lightboxPhoto.autoplay}
+          allowDownloads={allowDownloads}
           onAutoplayToggle={(enabled) => {
             if (lightboxPhoto) {
               setLightboxPhoto({ ...lightboxPhoto, autoplay: enabled });

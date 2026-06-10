@@ -12,6 +12,8 @@ exports.updateGallerySchema = zod_1.z.object({
     name: zod_1.z.string().min(1).max(255).optional(),
     description: zod_1.z.string().max(1000).optional(),
     event_date: zod_1.z.string().datetime().optional(),
+    allow_public_upload: zod_1.z.boolean().optional(),
+    allow_downloads: zod_1.z.boolean().optional(),
 });
 exports.uploadPhotoSchema = zod_1.z.object({
     gallery_id: zod_1.z.string().uuid(),

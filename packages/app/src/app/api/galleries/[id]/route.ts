@@ -41,6 +41,10 @@ export async function PATCH(
       updates.allow_public_upload = body.allow_public_upload;
     }
 
+    if (typeof body.allow_downloads === 'boolean') {
+      updates.allow_downloads = body.allow_downloads;
+    }
+
     if (Object.keys(updates).length === 0) {
       return NextResponse.json({ error: 'No valid fields to update' }, { status: 400 });
     }
@@ -177,4 +181,3 @@ export async function DELETE(
     );
   }
 }
-

@@ -11,6 +11,8 @@ export const updateGallerySchema = z.object({
   name: z.string().min(1).max(255).optional(),
   description: z.string().max(1000).optional(),
   event_date: z.string().datetime().optional(),
+  allow_public_upload: z.boolean().optional(),
+  allow_downloads: z.boolean().optional(),
 });
 
 export const uploadPhotoSchema = z.object({
@@ -31,7 +33,6 @@ export const logVisitSchema = z.object({
   user_agent: z.string().optional(),
   referrer: z.string().url().optional(),
 });
-
 
 
 

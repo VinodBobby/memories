@@ -15,6 +15,7 @@ export interface Gallery {
   description?: string;
   event_date?: string;
   allow_public_upload: boolean;
+  allow_downloads: boolean;
   is_deleted: boolean;
   created_at: string;
   updated_at: string;
@@ -87,4 +88,3 @@ export interface CDNConfig {
   tunnel_url?: string;
   cache_ttl: number;
 }
-

@@ -1,51 +1,41 @@
 import { NextRequest, NextResponse } from 'next/server';
+import { createAuthServer } from '@/lib/auth/server';
 
-const ASSET_PATH_PREFIXES = ['/processed/', '/videos/'];
+type PhotoDownloadRow = {
+  id: string;
+  gallery_id: string;
+  original_filename: string;
+  storage_path: string;
+  webp_path?: string | null;
+  video_path?: string | null;
+  mime_type?: string | null;
+  media_type?: string | null;
+  metadata?: Record<string, unknown> | null;
+};
 
-function getConfiguredAssetBases(): URL[] {
-  const urls = [
-    process.env.NEXT_PUBLIC_IMAGE_SERVICE_URL || 'http://localhost:8081',
-    process.env.NEXT_PUBLIC_CDN_URL,
-  ];
+function getMediaUrl(photo: PhotoDownloadRow): URL | null {
+  const imageServiceUrl = process.env.NEXT_PUBLIC_IMAGE_SERVICE_URL || 'http://localhost:8081';
+  const cdnUrl = process.env.NEXT_PUBLIC_CDN_URL;
+  const isVideo =
+    photo.media_type === 'video' ||
+    photo.mime_type?.startsWith('video/') ||
+    photo.metadata?.media_type === 'video';
 
-  return urls.flatMap((url) => {
-    if (!url) return [];
-    try {
-      return [new URL(url)];
-    } catch {
-      return [];
-    }
-  });
-}
-
-function getBasePath(baseUrl: URL): string {
-  return baseUrl.pathname === '/' ? '' : baseUrl.pathname.replace(/\/+$/, '');
-}
-
-function getAssetPath(sourceUrl: URL, baseUrl: URL): string | null {
-  if (sourceUrl.origin !== baseUrl.origin) {
-    return null;
+  if (isVideo) {
+    const videoPath = photo.video_path || (photo.metadata?.video_path as string | undefined);
+    if (!videoPath) return null;
+    return new URL(`/videos/${videoPath}`, cdnUrl || imageServiceUrl);
   }
 
-  const basePath = getBasePath(baseUrl);
-  if (!basePath) {
-    return sourceUrl.pathname;
+  if (photo.webp_path) {
+    return new URL(`/processed/${photo.webp_path}`, cdnUrl || imageServiceUrl);
   }
 
-  if (sourceUrl.pathname === basePath) {
-    return '/';
+  if (photo.storage_path) {
+    return new URL(photo.storage_path, imageServiceUrl);
   }
 
-  return sourceUrl.pathname.startsWith(`${basePath}/`)
-    ? sourceUrl.pathname.slice(basePath.length)
-    : null;
-}
-
-function isAllowedAssetUrl(sourceUrl: URL): boolean {
-  return getConfiguredAssetBases().some((baseUrl) => {
-    const assetPath = getAssetPath(sourceUrl, baseUrl);
-    return !!assetPath && ASSET_PATH_PREFIXES.some((prefix) => assetPath.startsWith(prefix));
-  });
+  return null;
 }
 
 function getFileExtensionFromType(contentType: string): string | null {
@@ -85,10 +75,11 @@ function getDownloadFilename(name: string, sourceUrl: URL, contentType: string |
 }
 
 function encodeContentDispositionFilename(filename: string): string {
-  const fallback = filename
-    .replace(/[^\x20-\x7E]+/g, '_')
-    .replace(/["\\]/g, '_')
-    .trim() || 'download';
+  const fallback =
+    filename
+      .replace(/[^\x20-\x7E]+/g, '_')
+      .replace(/["\\]/g, '_')
+      .trim() || 'download';
   const encoded = encodeURIComponent(filename).replace(/['()]/g, (char) =>
     `%${char.charCodeAt(0).toString(16).toUpperCase()}`
   );
@@ -97,22 +88,42 @@ function encodeContentDispositionFilename(filename: string): string {
 }
 
 export async function GET(request: NextRequest) {
-  const source = request.nextUrl.searchParams.get('src');
-  const requestedFilename = request.nextUrl.searchParams.get('filename') || 'download';
+  const photoId = request.nextUrl.searchParams.get('photoId');
 
-  if (!source) {
-    return NextResponse.json({ error: 'Missing download source' }, { status: 400 });
+  if (!photoId) {
+    return NextResponse.json({ error: 'Missing photo id' }, { status: 400 });
   }
 
-  let sourceUrl: URL;
-  try {
-    sourceUrl = new URL(source);
-  } catch {
-    return NextResponse.json({ error: 'Invalid download source' }, { status: 400 });
+  const auth = await createAuthServer();
+  const { data: photo, error: photoError } = await auth
+    .from('photos')
+    .select('id, gallery_id, original_filename, storage_path, webp_path, video_path, mime_type, media_type, metadata')
+    .eq('id', photoId)
+    .eq('is_deleted', false)
+    .single<PhotoDownloadRow>();
+
+  if (photoError || !photo) {
+    return NextResponse.json({ error: 'Media not found' }, { status: 404 });
   }
 
-  if (!isAllowedAssetUrl(sourceUrl)) {
-    return NextResponse.json({ error: 'Download source is not allowed' }, { status: 403 });
+  const { data: gallery, error: galleryError } = await auth
+    .from('galleries')
+    .select('allow_downloads')
+    .eq('id', photo.gallery_id)
+    .eq('is_deleted', false)
+    .single<{ allow_downloads: boolean }>();
+
+  if (galleryError || !gallery) {
+    return NextResponse.json({ error: 'Gallery not found' }, { status: 404 });
+  }
+
+  if (!gallery.allow_downloads) {
+    return NextResponse.json({ error: 'Downloads are disabled for this gallery' }, { status: 403 });
+  }
+
+  const sourceUrl = getMediaUrl(photo);
+  if (!sourceUrl) {
+    return NextResponse.json({ error: 'Download source unavailable' }, { status: 404 });
   }
 
   let assetResponse: Response;
@@ -125,14 +136,13 @@ export async function GET(request: NextRequest) {
   }
 
   if (!assetResponse.ok || !assetResponse.body) {
-    const status = assetResponse.status >= 400 && assetResponse.status <= 599
-      ? assetResponse.status
-      : 502;
+    const status =
+      assetResponse.status >= 400 && assetResponse.status <= 599 ? assetResponse.status : 502;
     return NextResponse.json({ error: 'Media not found' }, { status });
   }
 
   const contentType = assetResponse.headers.get('content-type') || 'application/octet-stream';
-  const filename = getDownloadFilename(requestedFilename, sourceUrl, contentType);
+  const filename = getDownloadFilename(photo.original_filename, sourceUrl, contentType);
   const headers = new Headers({
     'Content-Disposition': encodeContentDispositionFilename(filename),
     'Content-Type': contentType,

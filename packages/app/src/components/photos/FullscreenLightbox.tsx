@@ -19,6 +19,7 @@ interface FullscreenLightboxProps {
   initialPhotoId: string;
   onClose: () => void;
   autoplay?: boolean;
+  allowDownloads?: boolean;
   onAutoplayToggle?: (enabled: boolean) => void;
 }
 
@@ -79,8 +80,8 @@ function isFullscreen(): boolean {
   );
 }
 
-function getDownloadUrl(src: string, name: string): string {
-  const params = new URLSearchParams({ src, filename: name });
+function getDownloadUrl(photoId: string): string {
+  const params = new URLSearchParams({ photoId });
   return `/api/media/download?${params.toString()}`;
 }
 
@@ -89,6 +90,7 @@ export default function FullscreenLightbox({
   initialPhotoId,
   onClose,
   autoplay = false,
+  allowDownloads = false,
   onAutoplayToggle,
 }: FullscreenLightboxProps) {
   const containerRef = useRef<HTMLDivElement>(null);
@@ -238,7 +240,7 @@ export default function FullscreenLightbox({
         <X className="w-6 h-6" />
       </Button>
 
-      {downloadSrc && (
+      {allowDownloads && downloadSrc && (
         <Button
           asChild
           size="icon"
@@ -248,7 +250,7 @@ export default function FullscreenLightbox({
           title="Download"
         >
           <a
-            href={getDownloadUrl(downloadSrc, currentPhoto.name)}
+            href={getDownloadUrl(currentPhoto.id)}
             onClick={(e) => e.stopPropagation()}
           >
             <Download className="w-5 h-5 drop-shadow" />

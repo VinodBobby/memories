@@ -41,7 +41,9 @@ export default function GalleryView({ gallery, photos: initialPhotos, userId, in
   const [error, setError] = useState<{ isOpen: boolean; message: string }>({ isOpen: false, message: '' })
   const [photos, setPhotos] = useState<Photo[]>(initialPhotos)
   const [allowPublicUpload, setAllowPublicUpload] = useState(gallery.allow_public_upload ?? false)
+  const [allowDownloads, setAllowDownloads] = useState(gallery.allow_downloads ?? false)
   const [togglingPublicUpload, setTogglingPublicUpload] = useState(false)
+  const [togglingDownloads, setTogglingDownloads] = useState(false)
 
   useEffect(() => {
     setPhotos(initialPhotos)
@@ -140,6 +142,29 @@ export default function GalleryView({ gallery, photos: initialPhotos, userId, in
       setError({ isOpen: true, message: "Failed to update setting" })
     } finally {
       setTogglingPublicUpload(false)
+    }
+  }
+
+  const handleToggleDownloads = async () => {
+    const next = !allowDownloads
+    setAllowDownloads(next)
+    setTogglingDownloads(true)
+    try {
+      const response = await fetch(`/api/galleries/${gallery.id}`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ allow_downloads: next }),
+      })
+      if (!response.ok) {
+        setAllowDownloads(!next)
+        const data = await response.json().catch(() => ({}))
+        setError({ isOpen: true, message: data.error || "Failed to update setting" })
+      }
+    } catch {
+      setAllowDownloads(!next)
+      setError({ isOpen: true, message: "Failed to update setting" })
+    } finally {
+      setTogglingDownloads(false)
     }
   }
 
@@ -256,6 +281,23 @@ export default function GalleryView({ gallery, photos: initialPhotos, userId, in
                         className="pointer-events-none"
                       />
                     </DropdownMenuItem>
+                    <DropdownMenuItem
+                      onSelect={(e) => {
+                        e.preventDefault()
+                        if (!togglingDownloads) handleToggleDownloads()
+                      }}
+                      className="justify-between"
+                      aria-checked={allowDownloads}
+                      role="menuitemcheckbox"
+                    >
+                      <span>Allow Downloads</span>
+                      <Switch
+                        checked={allowDownloads}
+                        tabIndex={-1}
+                        aria-hidden="true"
+                        className="pointer-events-none"
+                      />
+                    </DropdownMenuItem>
                     <DropdownMenuSeparator />
                     <DropdownMenuItem
                       variant="destructive"
@@ -320,6 +362,7 @@ export default function GalleryView({ gallery, photos: initialPhotos, userId, in
             currentUserId={userId}
             galleryOwnerId={gallery.user_id}
             userRole={userRole}
+            allowDownloads={allowDownloads}
             onPhotoDeleted={handlePhotoDeleted}
           />
         </div>
