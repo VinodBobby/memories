@@ -10,9 +10,7 @@ type PhotoDownloadRow = {
   original_filename: string;
   storage_path: string;
   webp_path?: string | null;
-  video_path?: string | null;
   mime_type?: string | null;
-  media_type?: string | null;
   metadata?: Record<string, unknown> | null;
 };
 
@@ -45,12 +43,11 @@ function getMediaUrl(photo: PhotoDownloadRow): URL | null {
   const imageServiceUrl = process.env.NEXT_PUBLIC_IMAGE_SERVICE_URL || 'http://localhost:8081';
   const cdnUrl = process.env.NEXT_PUBLIC_CDN_URL;
   const isVideo =
-    photo.media_type === 'video' ||
     photo.mime_type?.startsWith('video/') ||
     photo.metadata?.media_type === 'video';
 
   if (isVideo) {
-    const videoPath = photo.video_path || (photo.metadata?.video_path as string | undefined);
+    const videoPath = photo.metadata?.video_path as string | undefined;
     if (!videoPath) return null;
     return new URL(`/videos/${videoPath}`, cdnUrl || imageServiceUrl);
   }
@@ -126,7 +123,7 @@ export async function GET(request: NextRequest) {
   const db = createServiceRoleClient() ?? auth;
   const { data: photo, error: photoError } = await db
     .from('photos')
-    .select('id, gallery_id, original_filename, storage_path, webp_path, video_path, mime_type, media_type, metadata')
+    .select('id, gallery_id, original_filename, storage_path, webp_path, mime_type, metadata')
     .eq('id', photoId)
     .eq('is_deleted', false)
     .single<PhotoDownloadRow>();
