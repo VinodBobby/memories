@@ -17,6 +17,9 @@ const MAX_WEBP_WIDTH = 1920; // Max width for full-size WebP to reduce file size
 const MAX_WEBP_HEIGHT = 1920; // Max height for full-size WebP
 const SMALL_IMAGE_THRESHOLD = 1920; // Images at or below this size keep full quality
 const SMALL_FILE_THRESHOLD_KB = 1024; // Files at or below 1MB keep full quality
+export const IMAGE_PROCESSING_SPEC_VERSION = 1;
+
+type ImageDerivativeResult = Omit<ImageProcessingResult, 'original_path'>;
 
 export async function processImage(
   inputPath: string,
@@ -34,6 +37,32 @@ export async function processImage(
     processedDir,
     `${fileId}-${baseName}${ext}`
   );
+
+  await fs.copyFile(inputPath, originalProcessedPath);
+
+  const result = await generateImageDerivatives(
+    inputPath,
+    originalFilename,
+    processedDir,
+    fileId
+  );
+
+  return {
+    original_path: path.relative(processedDir, originalProcessedPath),
+    ...result,
+  };
+}
+
+export async function generateImageDerivatives(
+  inputPath: string,
+  originalFilename: string,
+  processedDir: string,
+  fileId = uuidv4()
+): Promise<ImageDerivativeResult> {
+  await ensureDirectory(processedDir);
+
+  const ext = path.extname(originalFilename);
+  const baseName = sanitizeFilename(path.basename(originalFilename, ext));
   const webpPath = path.join(processedDir, `${fileId}-${baseName}.webp`);
   const thumbnailPath = path.join(
     processedDir,
@@ -128,8 +157,6 @@ export async function processImage(
   const originalSizeKB = originalStats.size / 1024;
   const isSmallFile = originalSizeKB <= SMALL_FILE_THRESHOLD_KB;
 
-  await fs.copyFile(inputPath, originalProcessedPath);
-
   try {
     // Determine if image is small (already below threshold dimensions)
     // Small images should preserve quality better
@@ -205,7 +232,6 @@ export async function processImage(
     const stats = await fs.stat(webpPathWithHash);
 
     return {
-      original_path: path.relative(processedDir, originalProcessedPath),
       webp_path: path.relative(processedDir, webpPathWithHash),
       thumbnail_path: path.relative(processedDir, thumbnailPathWithHash),
       width: outputWidth,

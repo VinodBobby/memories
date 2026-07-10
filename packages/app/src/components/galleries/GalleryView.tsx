@@ -2,7 +2,7 @@
 
 import { useState, useMemo, useEffect } from "react"
 import { useRouter } from "next/navigation"
-import { Share2, Trash2, Settings, ImageIcon, Globe } from "lucide-react"
+import { Share2, Trash2, Settings, ImageIcon, Globe, RefreshCw } from "lucide-react"
 import type { Gallery, Photo } from "@memories/shared"
 import HeaderWithProfile from "@/components/layout/HeaderWithProfile"
 import PhotoGrid from "@/components/photos/PhotoGrid"
@@ -13,6 +13,7 @@ import DeleteConfirmationModal from "@/components/common/DeleteConfirmationModal
 import ErrorDialog from "@/components/common/ErrorDialog"
 import { Button } from "@/components/ui/button"
 import { Switch } from "@/components/ui/switch"
+import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog"
 import {
   DropdownMenu,
   DropdownMenuTrigger,
@@ -27,6 +28,38 @@ interface GalleryViewProps {
   photos: Photo[]
   userId?: string
   initialCoverPhotoId?: string | null
+}
+
+type ReprocessJobState = {
+  jobId: string
+  statusUrl?: string
+  status: string
+  total: number
+  processed: number
+  skipped: number
+  failed: number
+}
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === "object" && value !== null && !Array.isArray(value)
+}
+
+function parseReprocessJob(data: unknown): ReprocessJobState | null {
+  if (!isRecord(data)) return null
+
+  const job = isRecord(data.job) ? data.job : data
+  const jobId = typeof data.jobId === "string" ? data.jobId : typeof job.id === "string" ? job.id : null
+  if (!jobId || typeof job.status !== "string") return null
+
+  return {
+    jobId,
+    statusUrl: typeof data.statusUrl === "string" ? data.statusUrl : undefined,
+    status: job.status,
+    total: typeof job.total === "number" ? job.total : 0,
+    processed: typeof job.processed === "number" ? job.processed : 0,
+    skipped: typeof job.skipped === "number" ? job.skipped : 0,
+    failed: typeof job.failed === "number" ? job.failed : 0,
+  }
 }
 
 export default function GalleryView({ gallery, photos: initialPhotos, userId, initialCoverPhotoId }: GalleryViewProps) {
@@ -44,6 +77,9 @@ export default function GalleryView({ gallery, photos: initialPhotos, userId, in
   const [allowDownloads, setAllowDownloads] = useState(gallery.allow_downloads ?? false)
   const [togglingPublicUpload, setTogglingPublicUpload] = useState(false)
   const [togglingDownloads, setTogglingDownloads] = useState(false)
+  const [showReprocessModal, setShowReprocessModal] = useState(false)
+  const [startingReprocess, setStartingReprocess] = useState(false)
+  const [reprocessJob, setReprocessJob] = useState<ReprocessJobState | null>(null)
 
   useEffect(() => {
     setPhotos(initialPhotos)
@@ -66,6 +102,41 @@ export default function GalleryView({ gallery, photos: initialPhotos, userId, in
         })
     }
   }, [])
+
+  useEffect(() => {
+    if (!reprocessJob?.statusUrl || reprocessJob.status === "completed" || reprocessJob.status === "failed") {
+      return
+    }
+
+    const statusUrl = reprocessJob.statusUrl
+    const intervalId = window.setInterval(async () => {
+      try {
+        const response = await fetch(statusUrl)
+        const data = await response.json().catch(() => ({}))
+        if (!response.ok) {
+          setError({ isOpen: true, message: data.error || "Failed to check reprocess status" })
+          window.clearInterval(intervalId)
+          return
+        }
+
+        const nextJob = parseReprocessJob(data)
+        if (nextJob) {
+          setReprocessJob(nextJob)
+          if (nextJob.status === "completed") {
+            router.refresh()
+          }
+          if (nextJob.status === "failed") {
+            setError({ isOpen: true, message: "Image reprocess job failed" })
+          }
+        }
+      } catch {
+        setError({ isOpen: true, message: "Failed to check reprocess status" })
+        window.clearInterval(intervalId)
+      }
+    }, 3000)
+
+    return () => window.clearInterval(intervalId)
+  }, [reprocessJob?.status, reprocessJob?.statusUrl, router])
 
   const imageServiceUrl = process.env.NEXT_PUBLIC_IMAGE_SERVICE_URL || "http://localhost:8081"
   const cdnUrl = process.env.NEXT_PUBLIC_CDN_URL
@@ -168,6 +239,32 @@ export default function GalleryView({ gallery, photos: initialPhotos, userId, in
     }
   }
 
+  const handleStartReprocess = async () => {
+    setStartingReprocess(true)
+    try {
+      const response = await fetch(`/api/galleries/${gallery.id}/reprocess`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({}),
+      })
+      const data = await response.json().catch(() => ({}))
+      if (!response.ok) {
+        setError({ isOpen: true, message: data.error || "Failed to start image reprocess" })
+        return
+      }
+
+      const nextJob = parseReprocessJob(data)
+      if (nextJob) {
+        setReprocessJob(nextJob)
+      }
+      setShowReprocessModal(false)
+    } catch {
+      setError({ isOpen: true, message: "Failed to start image reprocess" })
+    } finally {
+      setStartingReprocess(false)
+    }
+  }
+
   const handleDeleteClick = () => {
     setShowDeleteModal(true)
   }
@@ -197,6 +294,11 @@ export default function GalleryView({ gallery, photos: initialPhotos, userId, in
   const canDeleteGallery = gallery.user_id === userId || userRole === "admin"
   const canEditGallery = canDeleteGallery
   const canUpload = canEditGallery || allowPublicUpload
+  const reprocessIsActive = reprocessJob?.status === "queued" || reprocessJob?.status === "running"
+  const reprocessChecked = reprocessJob
+    ? reprocessJob.processed + reprocessJob.skipped + reprocessJob.failed
+    : 0
+  const reprocessTotal = reprocessJob?.total ? `/${reprocessJob.total}` : ""
 
   const photosWithCover = photos.map((photo) => ({
     ...photo,
@@ -300,6 +402,14 @@ export default function GalleryView({ gallery, photos: initialPhotos, userId, in
                     </DropdownMenuItem>
                     <DropdownMenuSeparator />
                     <DropdownMenuItem
+                      onClick={() => setShowReprocessModal(true)}
+                      disabled={startingReprocess || reprocessIsActive || photos.length === 0}
+                    >
+                      <RefreshCw className={`w-4 h-4 ${reprocessIsActive ? "animate-spin" : ""}`} />
+                      {reprocessIsActive ? "Reprocessing Images" : "Reprocess Images"}
+                    </DropdownMenuItem>
+                    <DropdownMenuSeparator />
+                    <DropdownMenuItem
                       variant="destructive"
                       onClick={handleDeleteClick}
                       disabled={deletingGallery}
@@ -344,6 +454,16 @@ export default function GalleryView({ gallery, photos: initialPhotos, userId, in
             <p className="text-sm text-muted-foreground mb-4">This gallery accepts public contributions — upload your photos and videos to share with everyone.</p>
           )}
 
+          {canEditGallery && reprocessJob && (
+            <p className="text-sm text-muted-foreground mb-4">
+              {reprocessJob.status === "completed"
+                ? `Image reprocess complete: ${reprocessJob.processed} updated, ${reprocessJob.skipped} skipped, ${reprocessJob.failed} failed.`
+                : reprocessJob.status === "failed"
+                  ? "Image reprocess failed."
+                  : `Reprocessing images: ${reprocessChecked}${reprocessTotal} checked, ${reprocessJob.processed} updated, ${reprocessJob.failed} failed.`}
+            </p>
+          )}
+
           {canUpload && showUploadArea && (
             <div className="mb-6">
               <PhotoUploadArea
@@ -383,6 +503,46 @@ export default function GalleryView({ gallery, photos: initialPhotos, userId, in
         galleryName={gallery.name}
         allowPublicUpload={allowPublicUpload}
       />
+
+      <Dialog open={showReprocessModal} onOpenChange={setShowReprocessModal}>
+        <DialogContent className="sm:max-w-md bg-card/95 backdrop-blur-sm border-border">
+          <DialogHeader>
+            <div className="flex items-center gap-3 mb-2">
+              <div className="w-10 h-10 rounded-full bg-secondary flex items-center justify-center flex-shrink-0">
+                <RefreshCw className="w-5 h-5 text-secondary-foreground" />
+              </div>
+              <DialogTitle className="text-xl font-semibold text-foreground">Reprocess Images</DialogTitle>
+            </div>
+            <DialogDescription className="text-muted-foreground pt-2">
+              Regenerate this gallery&apos;s processed image files using the current size and quality specs.
+            </DialogDescription>
+          </DialogHeader>
+
+          <div className="space-y-3 py-4">
+            <p className="text-sm text-muted-foreground">
+              Videos are skipped. Existing images stay available while the job runs.
+            </p>
+
+            <div className="flex gap-3 pt-2">
+              <Button
+                onClick={() => setShowReprocessModal(false)}
+                variant="outline"
+                disabled={startingReprocess}
+                className="flex-1"
+              >
+                Cancel
+              </Button>
+              <Button
+                onClick={handleStartReprocess}
+                disabled={startingReprocess}
+                className="flex-1"
+              >
+                {startingReprocess ? "Starting..." : "Start"}
+              </Button>
+            </div>
+          </div>
+        </DialogContent>
+      </Dialog>
 
       <DeleteConfirmationModal
         isOpen={showDeleteModal}

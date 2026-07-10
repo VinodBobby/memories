@@ -8,12 +8,13 @@ import path from 'path';
 import fs from 'fs/promises';
 import sharp from 'sharp';
 import { monitorEventLoopDelay } from 'perf_hooks';
-import { processImage } from './image-processor';
+import { IMAGE_PROCESSING_SPEC_VERSION, processImage } from './image-processor';
 import { processVideo, isVideoFile, SUPPORTED_VIDEO_MIMETYPES } from './video-processor';
 import { createPhotoRecord, createVideoRecord } from './db-client';
 import { RAW_EXTENSIONS } from './raw-converter';
 import { createConcurrencyLimiter } from './concurrency-limiter';
 import { ProcessingQueue } from './processing-queue';
+import { createReprocessJobManager } from './reprocess-gallery';
 
 const app = express();
 const PORT = parseInt(process.env.PORT || '8081', 10);
@@ -59,6 +60,10 @@ const MAX_CONCURRENT_IMAGE_PROCESSING = parseInt(process.env.MAX_CONCURRENT_IMAG
 const MAX_CONCURRENT_VIDEO_PROCESSING = parseInt(process.env.MAX_CONCURRENT_VIDEO_PROCESSING || '1', 10);
 const imageQueue = new ProcessingQueue(MAX_CONCURRENT_IMAGE_PROCESSING, 'image');
 const videoQueue = new ProcessingQueue(MAX_CONCURRENT_VIDEO_PROCESSING, 'video');
+const reprocessJobs = createReprocessJobManager({
+  processedDir: PROCESSED_DIR,
+  imageQueue,
+});
 
 let seenCfRay = false;
 
@@ -340,12 +345,12 @@ app.use((req, res, next) => {
 });
 
 function authenticatePurgeRequest(req: express.Request, res: express.Response, next: express.NextFunction) {
-  const apiKey = req.headers['x-api-key'] || req.body.apiKey;
+  const apiKey = req.headers['x-api-key'] || req.body?.apiKey;
   const expectedKey = process.env.CACHE_PURGE_API_KEY;
 
   if (!expectedKey) {
-    console.warn('[Image Service] CACHE_PURGE_API_KEY not set - purge endpoint disabled');
-    return res.status(503).json({ error: 'Cache purge not configured' });
+    console.warn('[Image Service] CACHE_PURGE_API_KEY not set - maintenance endpoints disabled');
+    return res.status(503).json({ error: 'Maintenance endpoints not configured' });
   }
 
   if (!apiKey || apiKey !== expectedKey) {
@@ -533,6 +538,9 @@ app.post('/api/upload', upload.single('file'), async (req, res) => {
           height: result.height,
           file_size: result.file_size,
           mime_type: mimeType,
+          metadata: {
+            image_processing_spec_version: IMAGE_PROCESSING_SPEC_VERSION,
+          },
         });
       }
     });
@@ -553,6 +561,80 @@ app.get('/api/upload/status', (_req, res) => {
   res.json({
     imageQueue: imageQueue.getStats(),
     videoQueue: videoQueue.getStats(),
+  });
+});
+
+function parseReprocessLimit(value: unknown) {
+  if (typeof value !== 'number' || !Number.isInteger(value) || value <= 0) {
+    return undefined;
+  }
+  return Math.min(value, 10_000);
+}
+
+function getRouteParam(value: string | string[] | undefined) {
+  return Array.isArray(value) ? value[0] : value;
+}
+
+app.post('/api/galleries/:galleryId/reprocess', authenticatePurgeRequest, async (req, res) => {
+  try {
+    const galleryId = getRouteParam(req.params.galleryId);
+    if (!galleryId) {
+      return res.status(400).json({ error: 'Missing gallery ID' });
+    }
+
+    if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(galleryId)) {
+      return res.status(400).json({ error: 'Invalid gallery ID' });
+    }
+
+    const body = (req.body ?? {}) as { force?: unknown; limit?: unknown };
+    const result = await reprocessJobs.start(galleryId, {
+      force: body.force === true,
+      limit: parseReprocessLimit(body.limit),
+    });
+
+    if (result.status === 'not_found') {
+      return res.status(404).json({ error: 'Gallery not found' });
+    }
+
+    const statusUrl = `/api/reprocess/jobs/${result.job.id}`;
+    if (result.status === 'conflict') {
+      return res.status(409).json({
+        error: 'A reprocess job is already running for this gallery',
+        jobId: result.job.id,
+        statusUrl,
+        job: result.job,
+      });
+    }
+
+    return res.status(202).json({
+      success: true,
+      jobId: result.job.id,
+      statusUrl,
+      job: result.job,
+    });
+  } catch (error) {
+    console.error('[Reprocess] Failed to start gallery job:', error);
+    return res.status(500).json({
+      error: error instanceof Error ? error.message : 'Failed to start reprocess job',
+    });
+  }
+});
+
+app.get('/api/reprocess/jobs/:jobId', authenticatePurgeRequest, (req, res) => {
+  const jobId = getRouteParam(req.params.jobId);
+  if (!jobId) {
+    return res.status(400).json({ error: 'Missing job ID' });
+  }
+
+  const job = reprocessJobs.get(jobId);
+  if (!job) {
+    return res.status(404).json({ error: 'Job not found' });
+  }
+
+  return res.json({
+    success: true,
+    jobId: job.id,
+    job,
   });
 });
 

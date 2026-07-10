@@ -74,14 +74,14 @@ export function collectMediaAssets(
  * so caller flows (soft-delete) are not rolled back on purge/unlink errors.
  */
 export async function purgeAndDeleteAssets(assets: MediaAssets): Promise<void> {
-  const apiKey = process.env.IMAGE_SERVICE_API_KEY;
+  const apiKey = process.env.CACHE_PURGE_API_KEY || process.env.IMAGE_SERVICE_API_KEY;
   const imageServiceUrl =
     process.env.IMAGE_SERVICE_INTERNAL_URL ||
     process.env.NEXT_PUBLIC_IMAGE_SERVICE_URL ||
     'http://localhost:8081';
 
   if (!apiKey) {
-    console.warn('[delete] IMAGE_SERVICE_API_KEY not set — skipping CDN purge + file delete');
+    console.warn('[delete] CACHE_PURGE_API_KEY not set — skipping CDN purge + file delete');
     return;
   }
 
