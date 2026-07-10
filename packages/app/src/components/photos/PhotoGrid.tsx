@@ -220,11 +220,11 @@ export default function PhotoGrid({
 
   return (
     <>
-      <div className="columns-1 sm:columns-2 lg:columns-3 xl:columns-4 gap-4 space-y-4">
+      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-4 items-start">
         {visiblePhotos.map((photo) => (
           <div
             key={photo.id}
-            className="group relative break-inside-avoid overflow-hidden rounded-lg shadow-md hover:shadow-lg transition-shadow bg-muted"
+            className="group relative overflow-hidden rounded-lg shadow-md hover:shadow-lg transition-shadow bg-muted"
           >
             <div className="relative w-full">
               {photo.isVideo && (!photo.src || videoThumbErrors.has(photo.id)) ? (
