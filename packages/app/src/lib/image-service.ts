@@ -13,6 +13,55 @@ export type MediaAssets = {
   cdnUrls: string[];
 };
 
+export type ImageServiceMaintenanceConfig =
+  | {
+      ok: true;
+      apiKey: string;
+      imageServiceUrl: string;
+    }
+  | {
+      ok: false;
+      error: string;
+    };
+
+function isLocalImageServiceUrl(value: string) {
+  try {
+    const url = new URL(value);
+    return ['localhost', '127.0.0.1', '::1'].includes(url.hostname);
+  } catch {
+    return false;
+  }
+}
+
+export function getImageServiceMaintenanceConfig(): ImageServiceMaintenanceConfig {
+  const apiKey = process.env.CACHE_PURGE_API_KEY || process.env.IMAGE_SERVICE_API_KEY;
+  if (!apiKey) {
+    return {
+      ok: false,
+      error: 'Image service maintenance key is not configured',
+    };
+  }
+
+  const publicUrl = process.env.NEXT_PUBLIC_IMAGE_SERVICE_URL || 'http://localhost:8081';
+  const internalUrl = process.env.IMAGE_SERVICE_INTERNAL_URL;
+  const canUsePublicUrl = process.env.NODE_ENV !== 'production' || isLocalImageServiceUrl(publicUrl);
+  const imageServiceUrl = internalUrl || (canUsePublicUrl ? publicUrl : null);
+
+  if (!imageServiceUrl) {
+    return {
+      ok: false,
+      error:
+        'IMAGE_SERVICE_INTERNAL_URL is required for maintenance actions when the public image-service URL is behind Cloudflare',
+    };
+  }
+
+  return {
+    ok: true,
+    apiKey,
+    imageServiceUrl: imageServiceUrl.replace(/\/+$/, ''),
+  };
+}
+
 /**
  * Collect on-disk derivative paths for a set of photos/videos, plus the absolute URLs
  * that should be purged from the CDN. Originals in the uploads directory are not
@@ -74,14 +123,10 @@ export function collectMediaAssets(
  * so caller flows (soft-delete) are not rolled back on purge/unlink errors.
  */
 export async function purgeAndDeleteAssets(assets: MediaAssets): Promise<void> {
-  const apiKey = process.env.CACHE_PURGE_API_KEY || process.env.IMAGE_SERVICE_API_KEY;
-  const imageServiceUrl =
-    process.env.IMAGE_SERVICE_INTERNAL_URL ||
-    process.env.NEXT_PUBLIC_IMAGE_SERVICE_URL ||
-    'http://localhost:8081';
+  const config = getImageServiceMaintenanceConfig();
 
-  if (!apiKey) {
-    console.warn('[delete] CACHE_PURGE_API_KEY not set — skipping CDN purge + file delete');
+  if (!config.ok) {
+    console.warn(`[delete] ${config.error} — skipping CDN purge + file delete`);
     return;
   }
 
@@ -91,13 +136,13 @@ export async function purgeAndDeleteAssets(assets: MediaAssets): Promise<void> {
 
   const headers = {
     'Content-Type': 'application/json',
-    'X-API-Key': apiKey,
+    'X-API-Key': config.apiKey,
   };
 
   // Purge CDN first so stale cached responses don't race the file delete.
   if (assets.cdnUrls.length > 0) {
     try {
-      const res = await fetch(`${imageServiceUrl}/api/cache/purge`, {
+      const res = await fetch(`${config.imageServiceUrl}/api/cache/purge`, {
         method: 'POST',
         headers,
         body: JSON.stringify({ paths: assets.cdnUrls }),
@@ -111,7 +156,7 @@ export async function purgeAndDeleteAssets(assets: MediaAssets): Promise<void> {
   }
 
   try {
-    const res = await fetch(`${imageServiceUrl}/api/files`, {
+    const res = await fetch(`${config.imageServiceUrl}/api/files`, {
       method: 'DELETE',
       headers,
       body: JSON.stringify({

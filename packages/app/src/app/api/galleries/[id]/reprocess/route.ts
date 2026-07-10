@@ -1,23 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { createAuthServer } from '@/lib/auth/server';
 import { isAdmin } from '@/lib/auth/roles';
-
-function getImageServiceConfig() {
-  const apiKey = process.env.CACHE_PURGE_API_KEY || process.env.IMAGE_SERVICE_API_KEY;
-  const imageServiceUrl =
-    process.env.IMAGE_SERVICE_INTERNAL_URL ||
-    process.env.NEXT_PUBLIC_IMAGE_SERVICE_URL ||
-    'http://localhost:8081';
-
-  if (!apiKey) {
-    return null;
-  }
-
-  return {
-    apiKey,
-    imageServiceUrl: imageServiceUrl.replace(/\/+$/, ''),
-  };
-}
+import { getImageServiceMaintenanceConfig } from '@/lib/image-service';
 
 async function canManageGallery(galleryId: string) {
   const auth = await createAuthServer();
@@ -49,16 +33,28 @@ async function canManageGallery(galleryId: string) {
 }
 
 async function readJsonResponse(response: Response) {
+  const contentType = response.headers.get('content-type') || '';
   const text = await response.text();
   if (!text) {
     return {};
   }
 
-  try {
-    return JSON.parse(text) as Record<string, unknown>;
-  } catch {
-    return { error: text };
+  if (contentType.includes('application/json')) {
+    try {
+      return JSON.parse(text) as Record<string, unknown>;
+    } catch {
+      return { error: 'Image service returned invalid JSON' };
+    }
   }
+
+  if (response.headers.has('cf-ray') || text.includes('<title>Just a moment...</title>')) {
+    return {
+      error:
+        'Image service request was blocked by Cloudflare. Set IMAGE_SERVICE_INTERNAL_URL to an origin/internal image-service URL for maintenance actions.',
+    };
+  }
+
+  return { error: `Image service returned a non-JSON response (${response.status})` };
 }
 
 export async function POST(
@@ -71,12 +67,9 @@ export async function POST(
     return access.response;
   }
 
-  const config = getImageServiceConfig();
-  if (!config) {
-    return NextResponse.json(
-      { error: 'Image service maintenance key is not configured' },
-      { status: 503 }
-    );
+  const config = getImageServiceMaintenanceConfig();
+  if (!config.ok) {
+    return NextResponse.json({ error: config.error }, { status: 503 });
   }
 
   const body = await request.json().catch(() => ({}));
@@ -117,12 +110,9 @@ export async function GET(
     return NextResponse.json({ error: 'Missing jobId' }, { status: 400 });
   }
 
-  const config = getImageServiceConfig();
-  if (!config) {
-    return NextResponse.json(
-      { error: 'Image service maintenance key is not configured' },
-      { status: 503 }
-    );
+  const config = getImageServiceMaintenanceConfig();
+  if (!config.ok) {
+    return NextResponse.json({ error: config.error }, { status: 503 });
   }
 
   let serviceResponse: Response;
