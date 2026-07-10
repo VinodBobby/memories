@@ -1,6 +1,6 @@
 'use client';
 
-import { useState, useMemo, useRef, useEffect, useCallback } from 'react';
+import { useState, useMemo, useRef, useEffect, useCallback, useLayoutEffect } from 'react';
 import { Maximize2, Play, Trash2, Film } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import FullscreenLightbox from '@/components/photos/FullscreenLightbox';
@@ -11,6 +11,8 @@ import type { Photo } from '@memories/shared';
 import { useRouter } from 'next/navigation';
 
 const BATCH_SIZE = 50;
+const MASONRY_GAP = 16;
+const CARD_CAPTION_HEIGHT = 32;
 
 function formatDuration(seconds: number): string {
   const mins = Math.floor(seconds / 60);
@@ -38,6 +40,11 @@ interface PhotoWithSrc extends Photo {
   videoSrc?: string;
 }
 
+function estimatePhotoCardHeight(photo: PhotoWithSrc, columnWidth: number): number {
+  if (columnWidth <= 0) return 0;
+  return columnWidth / Math.max(photo.aspectRatio || 1, 0.2) + CARD_CAPTION_HEIGHT;
+}
+
 export default function PhotoGrid({
   photos,
   galleryId,
@@ -58,6 +65,9 @@ export default function PhotoGrid({
   const [videoThumbErrors, setVideoThumbErrors] = useState<Set<string>>(new Set());
   const [visibleCount, setVisibleCount] = useState(BATCH_SIZE);
   const [columnCount, setColumnCount] = useState(1);
+  const [containerWidth, setContainerWidth] = useState(0);
+  const [photoHeights, setPhotoHeights] = useState<Record<string, number>>({});
+  const masonryRef = useRef<HTMLDivElement>(null);
   const sentinelRef = useRef<HTMLDivElement>(null);
   const router = useRouter();
 
@@ -130,7 +140,7 @@ export default function PhotoGrid({
     setVisibleCount(BATCH_SIZE);
   }, [photos]);
 
-  useEffect(() => {
+  useLayoutEffect(() => {
     const getColumnCount = () => {
       if (window.innerWidth >= 1280) return 4;
       if (window.innerWidth >= 1024) return 3;
@@ -149,6 +159,38 @@ export default function PhotoGrid({
     window.addEventListener('resize', updateColumnCount);
     return () => window.removeEventListener('resize', updateColumnCount);
   }, []);
+
+  useLayoutEffect(() => {
+    const element = masonryRef.current;
+    if (!element) return;
+
+    const updateContainerWidth = () => {
+      setContainerWidth(element.clientWidth);
+    };
+
+    updateContainerWidth();
+    const observer = new ResizeObserver(updateContainerWidth);
+    observer.observe(element);
+    return () => observer.disconnect();
+  }, []);
+
+  useEffect(() => {
+    const photoIds = new Set(photos.map((photo) => photo.id));
+    setPhotoHeights((currentHeights) => {
+      let changed = false;
+      const nextHeights: Record<string, number> = {};
+
+      Object.entries(currentHeights).forEach(([photoId, height]) => {
+        if (photoIds.has(photoId)) {
+          nextHeights[photoId] = height;
+        } else {
+          changed = true;
+        }
+      });
+
+      return changed ? nextHeights : currentHeights;
+    });
+  }, [photos]);
 
   // Progressive rendering: observe a sentinel element at the bottom
   // and load the next batch when the user scrolls near it
@@ -178,26 +220,61 @@ export default function PhotoGrid({
     [photosWithSrc, visibleCount]
   );
 
-  const photoColumns = useMemo(() => {
-    const columns = Array.from({ length: columnCount }, () => [] as PhotoWithSrc[]);
-    const columnHeights = Array.from({ length: columnCount }, () => 0);
+  const columnWidth = useMemo(() => {
+    if (containerWidth <= 0) return 0;
+    return (containerWidth - MASONRY_GAP * (columnCount - 1)) / columnCount;
+  }, [containerWidth, columnCount]);
 
-    visiblePhotos.forEach((photo) => {
+  const masonryLayout = useMemo(() => {
+    const columnHeights = Array.from({ length: columnCount }, () => 0);
+    const items = visiblePhotos.map((photo) => {
       let shortestColumnIndex = 0;
+
       for (let index = 1; index < columnHeights.length; index += 1) {
         if (columnHeights[index] < columnHeights[shortestColumnIndex]) {
           shortestColumnIndex = index;
         }
       }
 
-      columns[shortestColumnIndex].push(photo);
-      columnHeights[shortestColumnIndex] += 1 / Math.max(photo.aspectRatio || 1, 0.2);
+      const height = photoHeights[photo.id] ?? estimatePhotoCardHeight(photo, columnWidth);
+      const item = {
+        photo,
+        left: shortestColumnIndex * (columnWidth + MASONRY_GAP),
+        top: columnHeights[shortestColumnIndex],
+        width: columnWidth,
+      };
+
+      columnHeights[shortestColumnIndex] += height + MASONRY_GAP;
+      return item;
     });
 
-    return columns;
-  }, [visiblePhotos, columnCount]);
+    const tallestColumn = Math.max(...columnHeights, 0);
+    return {
+      items,
+      height: tallestColumn > 0 ? tallestColumn - MASONRY_GAP : 0,
+    };
+  }, [visiblePhotos, columnCount, columnWidth, photoHeights]);
 
   const hasMore = visibleCount < photosWithSrc.length;
+
+  const handlePhotoHeightChange = useCallback((photoId: string, height: number) => {
+    setPhotoHeights((currentHeights) => {
+      const currentHeight = currentHeights[photoId];
+      if (currentHeight !== undefined && Math.abs(currentHeight - height) < 0.5) {
+        return currentHeights;
+      }
+      return { ...currentHeights, [photoId]: height };
+    });
+  }, []);
+
+  const handleVideoThumbError = useCallback((photoId: string) => {
+    setVideoThumbErrors((prev) => {
+      if (prev.has(photoId)) return prev;
+      const next = new Set(prev);
+      next.add(photoId);
+      return next;
+    });
+  }, []);
 
   if (photos.length === 0) {
     return (
@@ -264,96 +341,29 @@ export default function PhotoGrid({
 
   return (
     <>
-      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-4 items-start">
-        {photoColumns.map((column, columnIndex) => (
-          <div key={columnIndex} className="flex flex-col gap-4 min-w-0">
-            {column.map((photo) => (
-              <div
-                key={photo.id}
-                className="group relative overflow-hidden rounded-lg shadow-md hover:shadow-lg transition-shadow bg-muted"
-              >
-                <div className="relative w-full">
-                  {photo.isVideo && (!photo.src || videoThumbErrors.has(photo.id)) ? (
-                    <div
-                      className="w-full h-auto flex items-center justify-center bg-gradient-to-br from-slate-800 to-slate-900 text-white/80"
-                      style={{ aspectRatio: photo.aspectRatio || 1 }}
-                      role="img"
-                      aria-label={photo.original_filename}
-                    >
-                      <Play className="w-12 h-12 opacity-80" fill="currentColor" />
-                    </div>
-                  ) : (
-                    <QueuedImage
-                      src={photo.src || '/placeholder.svg'}
-                      alt={photo.original_filename}
-                      priority={photo.isVideo ? 0 : 10}
-                      className="w-full h-auto object-cover group-hover:scale-105 transition-transform duration-300"
-                      style={{
-                        aspectRatio: photo.aspectRatio || 1,
-                      }}
-                      onError={
-                        photo.isVideo
-                          ? () =>
-                              setVideoThumbErrors((prev) => {
-                                if (prev.has(photo.id)) return prev;
-                                const next = new Set(prev);
-                                next.add(photo.id);
-                                return next;
-                              })
-                          : undefined
-                      }
-                    />
-                  )}
-                  {photo.isCover && (
-                    <div className="absolute top-2 left-2 bg-primary text-primary-foreground text-xs font-semibold px-2 py-1 rounded">
-                      Cover
-                    </div>
-                  )}
-                  {photo.isVideo && (
-                    <div className="absolute top-2 right-2 bg-black/70 text-white text-xs font-medium px-2 py-1 rounded flex items-center gap-1">
-                      <Film className="w-3 h-3" />
-                      {photo.duration ? formatDuration(photo.duration) : 'Video'}
-                    </div>
-                  )}
-                  <div className="absolute inset-0 bg-black/0 group-hover:bg-black/30 transition-colors flex items-center justify-center gap-2 flex-wrap px-2">
-                    <Button
-                      size="icon"
-                      variant="ghost"
-                      onClick={() => handleFullscreen(photo)}
-                      className="opacity-0 group-hover:opacity-100 transition-opacity bg-card hover:bg-accent text-foreground"
-                      title="Fullscreen"
-                    >
-                      <Maximize2 className="w-4 h-4" />
-                    </Button>
-                    <Button
-                      size="icon"
-                      variant="ghost"
-                      onClick={() => handleAutoplay(photo)}
-                      className="opacity-0 group-hover:opacity-100 transition-opacity bg-card hover:bg-accent text-foreground"
-                      title="Autoplay slideshow"
-                    >
-                      <Play className="w-4 h-4" />
-                    </Button>
-                    {canDeletePhoto(photo) && (
-                      <Button
-                        size="icon"
-                        variant="ghost"
-                        onClick={(e) => handleDeleteClick(photo, e)}
-                        disabled={deletingPhotoId === photo.id}
-                        className="opacity-0 group-hover:opacity-100 transition-opacity bg-destructive hover:bg-destructive/90 text-destructive-foreground"
-                        title="Delete media"
-                      >
-                        <Trash2 className="w-4 h-4" />
-                      </Button>
-                    )}
-                  </div>
-                </div>
-                <p className="text-xs text-muted-foreground mt-2 px-2 pb-2 truncate text-center">
-                  {photo.original_filename}
-                </p>
-              </div>
-            ))}
-          </div>
+      <div
+        ref={masonryRef}
+        className="relative w-full"
+        style={{ height: masonryLayout.height }}
+      >
+        {masonryLayout.items.map(({ photo, left, top, width }) => (
+          <PhotoCard
+            key={photo.id}
+            photo={photo}
+            canDelete={canDeletePhoto(photo)}
+            deletingPhotoId={deletingPhotoId}
+            videoThumbError={videoThumbErrors.has(photo.id)}
+            style={{
+              left,
+              top,
+              width,
+            }}
+            onAutoplay={handleAutoplay}
+            onDeleteClick={handleDeleteClick}
+            onFullscreen={handleFullscreen}
+            onHeightChange={handlePhotoHeightChange}
+            onVideoThumbError={handleVideoThumbError}
+          />
         ))}
       </div>
 
@@ -403,5 +413,133 @@ export default function PhotoGrid({
         message={error.message}
       />
     </>
+  );
+}
+
+interface PhotoCardProps {
+  photo: PhotoWithSrc;
+  canDelete: boolean;
+  deletingPhotoId: string | null;
+  videoThumbError: boolean;
+  style: {
+    left: number;
+    top: number;
+    width: number;
+  };
+  onAutoplay: (photo: PhotoWithSrc) => void;
+  onDeleteClick: (photo: PhotoWithSrc, e: React.MouseEvent) => void;
+  onFullscreen: (photo: PhotoWithSrc) => void;
+  onHeightChange: (photoId: string, height: number) => void;
+  onVideoThumbError: (photoId: string) => void;
+}
+
+function PhotoCard({
+  photo,
+  canDelete,
+  deletingPhotoId,
+  videoThumbError,
+  style,
+  onAutoplay,
+  onDeleteClick,
+  onFullscreen,
+  onHeightChange,
+  onVideoThumbError,
+}: PhotoCardProps) {
+  const cardRef = useRef<HTMLDivElement>(null);
+
+  useLayoutEffect(() => {
+    const element = cardRef.current;
+    if (!element) return;
+
+    const updateHeight = () => {
+      onHeightChange(photo.id, element.getBoundingClientRect().height);
+    };
+
+    updateHeight();
+    const observer = new ResizeObserver(updateHeight);
+    observer.observe(element);
+    return () => observer.disconnect();
+  }, [photo.id, onHeightChange]);
+
+  return (
+    <div
+      ref={cardRef}
+      className="group absolute overflow-hidden rounded-lg shadow-md hover:shadow-lg transition-shadow bg-muted"
+      style={{
+        left: style.left,
+        top: style.top,
+        width: style.width,
+      }}
+    >
+      <div className="relative w-full">
+        {photo.isVideo && (!photo.src || videoThumbError) ? (
+          <div
+            className="w-full h-auto flex items-center justify-center bg-gradient-to-br from-slate-800 to-slate-900 text-white/80"
+            style={{ aspectRatio: photo.aspectRatio || 1 }}
+            role="img"
+            aria-label={photo.original_filename}
+          >
+            <Play className="w-12 h-12 opacity-80" fill="currentColor" />
+          </div>
+        ) : (
+          <QueuedImage
+            src={photo.src || '/placeholder.svg'}
+            alt={photo.original_filename}
+            priority={photo.isVideo ? 0 : 10}
+            className="w-full h-auto object-cover group-hover:scale-105 transition-transform duration-300"
+            style={{
+              aspectRatio: photo.aspectRatio || 1,
+            }}
+            onError={photo.isVideo ? () => onVideoThumbError(photo.id) : undefined}
+          />
+        )}
+        {photo.isCover && (
+          <div className="absolute top-2 left-2 bg-primary text-primary-foreground text-xs font-semibold px-2 py-1 rounded">
+            Cover
+          </div>
+        )}
+        {photo.isVideo && (
+          <div className="absolute top-2 right-2 bg-black/70 text-white text-xs font-medium px-2 py-1 rounded flex items-center gap-1">
+            <Film className="w-3 h-3" />
+            {photo.duration ? formatDuration(photo.duration) : 'Video'}
+          </div>
+        )}
+        <div className="absolute inset-0 bg-black/0 group-hover:bg-black/30 transition-colors flex items-center justify-center gap-2 flex-wrap px-2">
+          <Button
+            size="icon"
+            variant="ghost"
+            onClick={() => onFullscreen(photo)}
+            className="opacity-0 group-hover:opacity-100 transition-opacity bg-card hover:bg-accent text-foreground"
+            title="Fullscreen"
+          >
+            <Maximize2 className="w-4 h-4" />
+          </Button>
+          <Button
+            size="icon"
+            variant="ghost"
+            onClick={() => onAutoplay(photo)}
+            className="opacity-0 group-hover:opacity-100 transition-opacity bg-card hover:bg-accent text-foreground"
+            title="Autoplay slideshow"
+          >
+            <Play className="w-4 h-4" />
+          </Button>
+          {canDelete && (
+            <Button
+              size="icon"
+              variant="ghost"
+              onClick={(e) => onDeleteClick(photo, e)}
+              disabled={deletingPhotoId === photo.id}
+              className="opacity-0 group-hover:opacity-100 transition-opacity bg-destructive hover:bg-destructive/90 text-destructive-foreground"
+              title="Delete media"
+            >
+              <Trash2 className="w-4 h-4" />
+            </Button>
+          )}
+        </div>
+      </div>
+      <p className="text-xs text-muted-foreground mt-2 px-2 pb-2 truncate text-center">
+        {photo.original_filename}
+      </p>
+    </div>
   );
 }
