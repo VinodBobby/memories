@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { createAuthServer } from '@/lib/auth/server';
 import { isAdmin } from '@/lib/auth/roles';
-import { getImageServiceMaintenanceConfig } from '@/lib/image-service';
+import { getImageServiceServerUrl } from '@/lib/image-service';
 
 async function canManageGallery(galleryId: string) {
   const auth = await createAuthServer();
@@ -29,7 +29,18 @@ async function canManageGallery(galleryId: string) {
     return { allowed: false as const, response: NextResponse.json({ error: 'Forbidden' }, { status: 403 }) };
   }
 
-  return { allowed: true as const };
+  const {
+    data: { session },
+  } = await auth.auth.getSession();
+
+  if (!session?.access_token || session.user.id !== user.id) {
+    return {
+      allowed: false as const,
+      response: NextResponse.json({ error: 'Authenticated session token not available' }, { status: 401 }),
+    };
+  }
+
+  return { allowed: true as const, accessToken: session.access_token };
 }
 
 async function readJsonResponse(response: Response) {
@@ -50,7 +61,7 @@ async function readJsonResponse(response: Response) {
   if (response.headers.has('cf-ray') || text.includes('<title>Just a moment...</title>')) {
     return {
       error:
-        'Image service request was blocked by Cloudflare. Set IMAGE_SERVICE_INTERNAL_URL to an origin/internal image-service URL for maintenance actions.',
+        'Image service request was blocked by Cloudflare. Add a Cloudflare bypass for this maintenance request or set IMAGE_SERVICE_INTERNAL_URL to an origin/internal image-service URL.',
     };
   }
 
@@ -67,7 +78,7 @@ export async function POST(
     return access.response;
   }
 
-  const config = getImageServiceMaintenanceConfig();
+  const config = getImageServiceServerUrl({ allowPublicUrl: true });
   if (!config.ok) {
     return NextResponse.json({ error: config.error }, { status: 503 });
   }
@@ -79,7 +90,7 @@ export async function POST(
       method: 'POST',
       headers: {
         'Content-Type': 'application/json',
-        'X-API-Key': config.apiKey,
+        Authorization: `Bearer ${access.accessToken}`,
       },
       body: JSON.stringify(body),
     });
@@ -110,7 +121,7 @@ export async function GET(
     return NextResponse.json({ error: 'Missing jobId' }, { status: 400 });
   }
 
-  const config = getImageServiceMaintenanceConfig();
+  const config = getImageServiceServerUrl({ allowPublicUrl: true });
   if (!config.ok) {
     return NextResponse.json({ error: config.error }, { status: 503 });
   }
@@ -119,7 +130,7 @@ export async function GET(
   try {
     serviceResponse = await fetch(`${config.imageServiceUrl}/api/reprocess/jobs/${encodeURIComponent(jobId)}`, {
       headers: {
-        'X-API-Key': config.apiKey,
+        Authorization: `Bearer ${access.accessToken}`,
       },
     });
   } catch {

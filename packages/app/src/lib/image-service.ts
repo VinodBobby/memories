@@ -24,6 +24,20 @@ export type ImageServiceMaintenanceConfig =
       error: string;
     };
 
+export type ImageServiceServerUrlConfig =
+  | {
+      ok: true;
+      imageServiceUrl: string;
+    }
+  | {
+      ok: false;
+      error: string;
+    };
+
+type ImageServiceServerUrlOptions = {
+  allowPublicUrl?: boolean;
+};
+
 function isLocalImageServiceUrl(value: string) {
   try {
     const url = new URL(value);
@@ -33,18 +47,13 @@ function isLocalImageServiceUrl(value: string) {
   }
 }
 
-export function getImageServiceMaintenanceConfig(): ImageServiceMaintenanceConfig {
-  const apiKey = process.env.CACHE_PURGE_API_KEY || process.env.IMAGE_SERVICE_API_KEY;
-  if (!apiKey) {
-    return {
-      ok: false,
-      error: 'Image service maintenance key is not configured',
-    };
-  }
-
+export function getImageServiceServerUrl(
+  options: ImageServiceServerUrlOptions = {},
+): ImageServiceServerUrlConfig {
   const publicUrl = process.env.NEXT_PUBLIC_IMAGE_SERVICE_URL || 'http://localhost:8081';
   const internalUrl = process.env.IMAGE_SERVICE_INTERNAL_URL;
-  const canUsePublicUrl = process.env.NODE_ENV !== 'production' || isLocalImageServiceUrl(publicUrl);
+  const canUsePublicUrl =
+    options.allowPublicUrl === true || process.env.NODE_ENV !== 'production' || isLocalImageServiceUrl(publicUrl);
   const imageServiceUrl = internalUrl || (canUsePublicUrl ? publicUrl : null);
 
   if (!imageServiceUrl) {
@@ -57,8 +66,28 @@ export function getImageServiceMaintenanceConfig(): ImageServiceMaintenanceConfi
 
   return {
     ok: true,
-    apiKey,
     imageServiceUrl: imageServiceUrl.replace(/\/+$/, ''),
+  };
+}
+
+export function getImageServiceMaintenanceConfig(): ImageServiceMaintenanceConfig {
+  const apiKey = process.env.CACHE_PURGE_API_KEY || process.env.IMAGE_SERVICE_API_KEY;
+  if (!apiKey) {
+    return {
+      ok: false,
+      error: 'Image service maintenance key is not configured',
+    };
+  }
+
+  const urlConfig = getImageServiceServerUrl();
+  if (!urlConfig.ok) {
+    return urlConfig;
+  }
+
+  return {
+    ok: true,
+    apiKey,
+    imageServiceUrl: urlConfig.imageServiceUrl,
   };
 }
 
