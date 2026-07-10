@@ -386,11 +386,20 @@ const SUPPORTED_MIMETYPES = [
   ...SUPPORTED_VIDEO_MIMETYPES,
 ];
 
+type MulterLimitsWithFieldNestingDepth = NonNullable<
+  NonNullable<Parameters<typeof multer>[0]>['limits']
+> & {
+  fieldNestingDepth: number;
+};
+
+const uploadLimits: MulterLimitsWithFieldNestingDepth = {
+  fileSize: 500 * 1024 * 1024,
+  fieldNestingDepth: 1,
+};
+
 const upload = multer({
   dest: UPLOAD_DIR,
-  limits: {
-    fileSize: 500 * 1024 * 1024,
-  },
+  limits: uploadLimits,
   fileFilter: (req, file, cb) => {
     if (file.mimetype && SUPPORTED_MIMETYPES.includes(file.mimetype.toLowerCase())) {
       cb(null, true);
