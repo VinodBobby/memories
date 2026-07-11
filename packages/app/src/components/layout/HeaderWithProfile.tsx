@@ -1,6 +1,7 @@
 "use client"
 
 import { useState, useEffect } from "react"
+import type { ReactNode } from "react"
 import { useRouter } from "next/navigation"
 import { LogOut, Settings } from "lucide-react"
 import { Button } from "@/components/ui/button"
@@ -20,6 +21,7 @@ interface HeaderWithProfileProps {
   showBackButton?: boolean
   onBackClick?: () => void
   showUserMenu?: boolean
+  actions?: ReactNode
 }
 
 export default function HeaderWithProfile({
@@ -27,6 +29,7 @@ export default function HeaderWithProfile({
   showBackButton = false,
   onBackClick,
   showUserMenu = true,
+  actions,
 }: HeaderWithProfileProps) {
   const router = useRouter()
   const auth = useAuth()
@@ -81,8 +84,8 @@ export default function HeaderWithProfile({
 
   return (
     <header className="sticky top-0 z-50 bg-background/95 backdrop-blur supports-[backdrop-filter]:bg-background/80 border-b border-border">
-      <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-4 flex items-center justify-between">
-        <div className="flex items-center gap-3">
+      <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-4 flex items-center justify-between gap-3">
+        <div className="flex items-center gap-3 min-w-0">
           {showBackButton && (
             <Button onClick={onBackClick} variant="ghost" size="icon">
               <svg className="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
@@ -98,10 +101,11 @@ export default function HeaderWithProfile({
               <h1 className="text-xl font-semibold bg-gradient-to-r from-blue-600 to-teal-500 bg-clip-text text-transparent">Memories</h1>
             </>
           )}
-          {title && <h2 className="text-lg font-semibold text-foreground ml-4">{title}</h2>}
+          {title && <h2 className="text-lg font-semibold text-foreground ml-4 truncate">{title}</h2>}
         </div>
 
-        <div className="flex items-center gap-2">
+        <div className="flex items-center gap-2 shrink-0">
+          {actions}
           <ThemeToggle />
           {showUserMenu && (
             <DropdownMenu open={isOpen} onOpenChange={setIsOpen}>

@@ -1,8 +1,8 @@
 "use client"
 
-import { useState, useMemo, useEffect } from "react"
+import { useState, useMemo, useEffect, useRef } from "react"
 import { useRouter } from "next/navigation"
-import { Share2, Trash2, Settings, ImageIcon, Globe, RefreshCw } from "lucide-react"
+import { Share2, Trash2, Settings, ImageIcon, Globe, RefreshCw, Upload } from "lucide-react"
 import type { Gallery, Photo } from "@memories/shared"
 import HeaderWithProfile from "@/components/layout/HeaderWithProfile"
 import PhotoGrid from "@/components/photos/PhotoGrid"
@@ -80,6 +80,7 @@ export default function GalleryView({ gallery, photos: initialPhotos, userId, in
   const [showReprocessModal, setShowReprocessModal] = useState(false)
   const [startingReprocess, setStartingReprocess] = useState(false)
   const [reprocessJob, setReprocessJob] = useState<ReprocessJobState | null>(null)
+  const uploadAreaRef = useRef<HTMLDivElement>(null)
 
   useEffect(() => {
     setPhotos(initialPhotos)
@@ -138,6 +139,12 @@ export default function GalleryView({ gallery, photos: initialPhotos, userId, in
     return () => window.clearInterval(intervalId)
   }, [reprocessJob?.status, reprocessJob?.statusUrl, router])
 
+  useEffect(() => {
+    if (showUploadArea) {
+      uploadAreaRef.current?.scrollIntoView({ behavior: "smooth", block: "start" })
+    }
+  }, [showUploadArea])
+
   const imageServiceUrl = process.env.NEXT_PUBLIC_IMAGE_SERVICE_URL || "http://localhost:8081"
   const cdnUrl = process.env.NEXT_PUBLIC_CDN_URL
 
@@ -186,6 +193,10 @@ export default function GalleryView({ gallery, photos: initialPhotos, userId, in
   const handlePhotosAdded = () => {
     setShowUploadArea(false)
     router.refresh()
+  }
+
+  const handleToggleUploadArea = () => {
+    setShowUploadArea((current) => !current)
   }
 
   const handlePhotoDeleted = () => {
@@ -306,6 +317,104 @@ export default function GalleryView({ gallery, photos: initialPhotos, userId, in
     src: getPhotoUrl(photo),
   }))
 
+  const headerActions = (
+    <>
+      {canUpload && (
+        <Button
+          onClick={handleToggleUploadArea}
+          size="sm"
+          aria-label={showUploadArea ? "Cancel upload" : "Upload media"}
+        >
+          <Upload className="w-4 h-4 sm:mr-2" />
+          <span className="hidden sm:inline">{showUploadArea ? "Cancel" : "Upload"}</span>
+        </Button>
+      )}
+      <Button
+        onClick={() => setShowShareModal(true)}
+        variant="outline"
+        size="sm"
+        className="border-border hover:bg-secondary"
+        aria-label="Share gallery"
+      >
+        <Share2 className="w-4 h-4 sm:mr-2" />
+        <span className="hidden sm:inline">Share</span>
+      </Button>
+      {canEditGallery && (
+        <DropdownMenu>
+          <DropdownMenuTrigger asChild>
+            <Button
+              variant="outline"
+              size="icon"
+              className="border-border hover:bg-secondary h-9 w-9"
+              aria-label="Gallery settings"
+            >
+              <Settings className="w-4 h-4" />
+            </Button>
+          </DropdownMenuTrigger>
+          <DropdownMenuContent align="end" className="w-56">
+            {photos.length > 0 && (
+              <DropdownMenuItem onClick={() => setShowCoverSelector(true)}>
+                <ImageIcon className="w-4 h-4" />
+                Change Cover
+              </DropdownMenuItem>
+            )}
+            <DropdownMenuItem
+              onSelect={(e) => {
+                e.preventDefault()
+                if (!togglingPublicUpload) handleTogglePublicUpload()
+              }}
+              className="justify-between"
+              aria-checked={allowPublicUpload}
+              role="menuitemcheckbox"
+            >
+              <span>Allow Public Uploads</span>
+              <Switch
+                checked={allowPublicUpload}
+                tabIndex={-1}
+                aria-hidden="true"
+                className="pointer-events-none"
+              />
+            </DropdownMenuItem>
+            <DropdownMenuItem
+              onSelect={(e) => {
+                e.preventDefault()
+                if (!togglingDownloads) handleToggleDownloads()
+              }}
+              className="justify-between"
+              aria-checked={allowDownloads}
+              role="menuitemcheckbox"
+            >
+              <span>Allow Downloads</span>
+              <Switch
+                checked={allowDownloads}
+                tabIndex={-1}
+                aria-hidden="true"
+                className="pointer-events-none"
+              />
+            </DropdownMenuItem>
+            <DropdownMenuSeparator />
+            <DropdownMenuItem
+              onClick={() => setShowReprocessModal(true)}
+              disabled={startingReprocess || reprocessIsActive || photos.length === 0}
+            >
+              <RefreshCw className={`w-4 h-4 ${reprocessIsActive ? "animate-spin" : ""}`} />
+              {reprocessIsActive ? "Reprocessing Images" : "Reprocess Images"}
+            </DropdownMenuItem>
+            <DropdownMenuSeparator />
+            <DropdownMenuItem
+              variant="destructive"
+              onClick={handleDeleteClick}
+              disabled={deletingGallery}
+            >
+              <Trash2 className="w-4 h-4" />
+              Delete Gallery
+            </DropdownMenuItem>
+          </DropdownMenuContent>
+        </DropdownMenu>
+      )}
+    </>
+  )
+
   return (
     <div className="min-h-screen bg-background">
       <HeaderWithProfile
@@ -313,6 +422,7 @@ export default function GalleryView({ gallery, photos: initialPhotos, userId, in
         showBackButton={true}
         onBackClick={() => router.push(userId ? "/galleries" : "/")}
         showUserMenu={!!userId}
+        actions={headerActions}
       />
 
       <main className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-12">
@@ -336,89 +446,6 @@ export default function GalleryView({ gallery, photos: initialPhotos, userId, in
                 )}
               </div>
             </div>
-            <div className="flex gap-2 flex-wrap">
-              <Button
-                onClick={() => setShowShareModal(true)}
-                variant="outline"
-                size="sm"
-                className="border-border hover:bg-secondary"
-              >
-                <Share2 className="w-4 h-4 mr-2" />
-                <span className="hidden sm:inline">Share</span>
-              </Button>
-              {canEditGallery && (
-                <DropdownMenu>
-                  <DropdownMenuTrigger asChild>
-                    <Button
-                      variant="outline"
-                      size="icon"
-                      className="border-border hover:bg-secondary h-8 w-8"
-                    >
-                      <Settings className="w-4 h-4" />
-                    </Button>
-                  </DropdownMenuTrigger>
-                  <DropdownMenuContent align="end" className="w-56">
-                    {photos.length > 0 && (
-                      <DropdownMenuItem onClick={() => setShowCoverSelector(true)}>
-                        <ImageIcon className="w-4 h-4" />
-                        Change Cover
-                      </DropdownMenuItem>
-                    )}
-                    <DropdownMenuItem
-                      onSelect={(e) => {
-                        e.preventDefault()
-                        if (!togglingPublicUpload) handleTogglePublicUpload()
-                      }}
-                      className="justify-between"
-                      aria-checked={allowPublicUpload}
-                      role="menuitemcheckbox"
-                    >
-                      <span>Allow Public Uploads</span>
-                      <Switch
-                        checked={allowPublicUpload}
-                        tabIndex={-1}
-                        aria-hidden="true"
-                        className="pointer-events-none"
-                      />
-                    </DropdownMenuItem>
-                    <DropdownMenuItem
-                      onSelect={(e) => {
-                        e.preventDefault()
-                        if (!togglingDownloads) handleToggleDownloads()
-                      }}
-                      className="justify-between"
-                      aria-checked={allowDownloads}
-                      role="menuitemcheckbox"
-                    >
-                      <span>Allow Downloads</span>
-                      <Switch
-                        checked={allowDownloads}
-                        tabIndex={-1}
-                        aria-hidden="true"
-                        className="pointer-events-none"
-                      />
-                    </DropdownMenuItem>
-                    <DropdownMenuSeparator />
-                    <DropdownMenuItem
-                      onClick={() => setShowReprocessModal(true)}
-                      disabled={startingReprocess || reprocessIsActive || photos.length === 0}
-                    >
-                      <RefreshCw className={`w-4 h-4 ${reprocessIsActive ? "animate-spin" : ""}`} />
-                      {reprocessIsActive ? "Reprocessing Images" : "Reprocess Images"}
-                    </DropdownMenuItem>
-                    <DropdownMenuSeparator />
-                    <DropdownMenuItem
-                      variant="destructive"
-                      onClick={handleDeleteClick}
-                      disabled={deletingGallery}
-                    >
-                      <Trash2 className="w-4 h-4" />
-                      Delete Gallery
-                    </DropdownMenuItem>
-                  </DropdownMenuContent>
-                </DropdownMenu>
-              )}
-            </div>
           </div>
           <div className="relative w-full h-80 rounded-md overflow-hidden bg-gradient-to-br from-blue-50 via-teal-50 to-blue-50 border border-border">
             {coverPhoto && getPhotoUrl(coverPhoto) ? (
@@ -441,11 +468,6 @@ export default function GalleryView({ gallery, photos: initialPhotos, userId, in
           <div className="flex items-center justify-between gap-3 mb-4">
             <h2 className="sr-only">Media</h2>
             <p className="text-sm text-muted-foreground">{photos.length.toLocaleString()} items</p>
-            {canUpload && (
-              <Button onClick={() => setShowUploadArea(!showUploadArea)}>
-                {showUploadArea ? "Cancel" : "Upload"}
-              </Button>
-            )}
           </div>
 
           {!canEditGallery && allowPublicUpload && !showUploadArea && (
@@ -463,7 +485,7 @@ export default function GalleryView({ gallery, photos: initialPhotos, userId, in
           )}
 
           {canUpload && showUploadArea && (
-            <div className="mb-6">
+            <div ref={uploadAreaRef} className="scroll-mt-24 mb-6">
               <PhotoUploadArea
                 galleryId={gallery.id}
                 onPhotosAdded={handlePhotosAdded}
