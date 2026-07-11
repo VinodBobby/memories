@@ -45,7 +45,7 @@ export default function ShareGalleryModal({ isOpen, onClose, galleryName, galler
   };
 
   return (
-    <Dialog open={isOpen} onOpenChange={onClose}>
+    <Dialog open={isOpen} onOpenChange={onClose} modal={false}>
       <DialogContent className="sm:max-w-md bg-card/95 backdrop-blur-sm border-border">
         <DialogHeader>
           <DialogTitle className="text-xl font-semibold text-foreground">Share Gallery</DialogTitle>
