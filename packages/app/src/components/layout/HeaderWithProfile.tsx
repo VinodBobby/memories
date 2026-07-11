@@ -80,7 +80,7 @@ export default function HeaderWithProfile({
   const displayInitials = isLoading ? "U" : getInitials(user?.name, user?.email)
 
   return (
-    <header className="sticky top-0 z-50 bg-background border-b border-border">
+    <header className="sticky top-0 z-50 bg-background/95 backdrop-blur supports-[backdrop-filter]:bg-background/80 border-b border-border">
       <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-4 flex items-center justify-between">
         <div className="flex items-center gap-3">
           {showBackButton && (
