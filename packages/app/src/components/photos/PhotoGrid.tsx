@@ -11,8 +11,7 @@ import type { Photo } from '@memories/shared';
 import { useRouter } from 'next/navigation';
 
 const BATCH_SIZE = 50;
-const MASONRY_GAP = 16;
-const CARD_CAPTION_HEIGHT = 32;
+const MASONRY_GAP = 14;
 
 function formatDuration(seconds: number): string {
   const mins = Math.floor(seconds / 60);
@@ -42,7 +41,7 @@ interface PhotoWithSrc extends Photo {
 
 function estimatePhotoCardHeight(photo: PhotoWithSrc, columnWidth: number): number {
   if (columnWidth <= 0) return 0;
-  return columnWidth / Math.max(photo.aspectRatio || 1, 0.2) + CARD_CAPTION_HEIGHT;
+  return columnWidth / Math.max(photo.aspectRatio || 1, 0.2);
 }
 
 export default function PhotoGrid({
@@ -464,7 +463,7 @@ function PhotoCard({
   return (
     <div
       ref={cardRef}
-      className="group absolute overflow-hidden rounded-lg shadow-md hover:shadow-lg transition-shadow bg-muted"
+      className="group absolute overflow-hidden rounded-md bg-muted"
       style={{
         left: style.left,
         top: style.top,
@@ -486,7 +485,7 @@ function PhotoCard({
             src={photo.src || '/placeholder.svg'}
             alt={photo.original_filename}
             priority={photo.isVideo ? 0 : 10}
-            className="w-full h-auto object-cover group-hover:scale-105 transition-transform duration-300"
+            className="w-full h-auto object-cover group-hover:scale-[1.02] transition-transform duration-300"
             style={{
               aspectRatio: photo.aspectRatio || 1,
             }}
@@ -504,12 +503,17 @@ function PhotoCard({
             {photo.duration ? formatDuration(photo.duration) : 'Video'}
           </div>
         )}
-        <div className="absolute inset-0 bg-black/0 group-hover:bg-black/30 transition-colors flex items-center justify-center gap-2 flex-wrap px-2">
+        <div className="absolute inset-0 bg-gradient-to-t from-black/70 via-black/20 to-transparent opacity-0 group-hover:opacity-100 group-focus-within:opacity-100 transition-opacity">
+          <p className="absolute inset-x-0 bottom-0 px-3 pb-3 text-xs font-medium text-white truncate">
+            {photo.original_filename}
+          </p>
+        </div>
+        <div className="absolute inset-0 bg-black/0 group-hover:bg-black/20 group-focus-within:bg-black/20 transition-colors flex items-center justify-center gap-2 flex-wrap px-2">
           <Button
             size="icon"
             variant="ghost"
             onClick={() => onFullscreen(photo)}
-            className="opacity-0 group-hover:opacity-100 transition-opacity bg-card hover:bg-accent text-foreground"
+            className="opacity-0 group-hover:opacity-100 group-focus-within:opacity-100 transition-opacity bg-white/90 hover:bg-white text-black"
             title="Fullscreen"
           >
             <Maximize2 className="w-4 h-4" />
@@ -518,7 +522,7 @@ function PhotoCard({
             size="icon"
             variant="ghost"
             onClick={() => onAutoplay(photo)}
-            className="opacity-0 group-hover:opacity-100 transition-opacity bg-card hover:bg-accent text-foreground"
+            className="opacity-0 group-hover:opacity-100 group-focus-within:opacity-100 transition-opacity bg-white/90 hover:bg-white text-black"
             title="Autoplay slideshow"
           >
             <Play className="w-4 h-4" />
@@ -529,7 +533,7 @@ function PhotoCard({
               variant="ghost"
               onClick={(e) => onDeleteClick(photo, e)}
               disabled={deletingPhotoId === photo.id}
-              className="opacity-0 group-hover:opacity-100 transition-opacity bg-destructive hover:bg-destructive/90 text-destructive-foreground"
+              className="opacity-0 group-hover:opacity-100 group-focus-within:opacity-100 transition-opacity bg-destructive hover:bg-destructive/90 text-destructive-foreground"
               title="Delete media"
             >
               <Trash2 className="w-4 h-4" />
@@ -537,9 +541,6 @@ function PhotoCard({
           )}
         </div>
       </div>
-      <p className="text-xs text-muted-foreground mt-2 px-2 pb-2 truncate text-center">
-        {photo.original_filename}
-      </p>
     </div>
   );
 }

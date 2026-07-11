@@ -316,15 +316,13 @@ export default function GalleryView({ gallery, photos: initialPhotos, userId, in
       />
 
       <main className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-12">
-        {/* Cover photo section */}
-        <div className="mb-12">
-          <div className="flex items-center justify-between mb-6">
-            <div>
-              <h2 className="text-2xl font-semibold text-foreground">Gallery Cover Media</h2>
-              <div className="flex items-center gap-2 mt-1 flex-wrap">
+        <div className="mb-10">
+          <div className="flex items-center justify-between gap-3 mb-4">
+            <div className="min-h-8 flex items-center">
+              <div className="flex items-center gap-2 flex-wrap">
                 {gallery.event_date && (
                   <p className="text-sm text-muted-foreground">
-                    Event Date: {new Date(gallery.event_date).toLocaleDateString()}
+                    {new Date(gallery.event_date).toLocaleDateString()}
                   </p>
                 )}
                 {allowPublicUpload && (
@@ -422,11 +420,11 @@ export default function GalleryView({ gallery, photos: initialPhotos, userId, in
               )}
             </div>
           </div>
-          <div className="relative w-full h-80 rounded-lg overflow-hidden bg-gradient-to-br from-blue-50 via-teal-50 to-blue-50 border border-border">
+          <div className="relative w-full h-80 rounded-md overflow-hidden bg-gradient-to-br from-blue-50 via-teal-50 to-blue-50 border border-border">
             {coverPhoto && getPhotoUrl(coverPhoto) ? (
               <img
                 src={getPhotoUrl(coverPhoto) || "/placeholder.svg"}
-                alt="Gallery cover"
+                alt={gallery.name}
                 className="w-full h-full object-cover"
               />
             ) : (
@@ -439,19 +437,19 @@ export default function GalleryView({ gallery, photos: initialPhotos, userId, in
           </div>
         </div>
 
-        {/* Media section */}
         <div className="mb-8">
-          <div className="flex items-center justify-between mb-6">
-            <h2 className="text-2xl font-semibold text-foreground">Media ({photos.length})</h2>
+          <div className="flex items-center justify-between gap-3 mb-4">
+            <h2 className="sr-only">Media</h2>
+            <p className="text-sm text-muted-foreground">{photos.length.toLocaleString()} items</p>
             {canUpload && (
               <Button onClick={() => setShowUploadArea(!showUploadArea)}>
-                {showUploadArea ? "Cancel Upload" : "Upload Media"}
+                {showUploadArea ? "Cancel" : "Upload"}
               </Button>
             )}
           </div>
 
           {!canEditGallery && allowPublicUpload && !showUploadArea && (
-            <p className="text-sm text-muted-foreground mb-4">This gallery accepts public contributions — upload your photos and videos to share with everyone.</p>
+            <p className="text-sm text-muted-foreground mb-4">This gallery accepts public contributions.</p>
           )}
 
           {canEditGallery && reprocessJob && (
