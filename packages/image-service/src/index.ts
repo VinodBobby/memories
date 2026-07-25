@@ -10,7 +10,7 @@ import sharp from 'sharp';
 import { monitorEventLoopDelay } from 'perf_hooks';
 import { IMAGE_PROCESSING_SPEC_VERSION, processImage } from './image-processor';
 import { processVideo, isVideoFile, SUPPORTED_VIDEO_MIMETYPES } from './video-processor';
-import { createPhotoRecord, createVideoRecord, getClient } from './db-client';
+import { createPhotoRecord, createVideoRecord } from './db-client';
 import { RAW_EXTENSIONS } from './raw-converter';
 import { createConcurrencyLimiter } from './concurrency-limiter';
 import { ProcessingQueue } from './processing-queue';
@@ -360,83 +360,6 @@ function authenticatePurgeRequest(req: express.Request, res: express.Response, n
   next();
 }
 
-type AuthenticatedUser =
-  | {
-      ok: true;
-      userId: string;
-    }
-  | {
-      ok: false;
-      status: number;
-      error: string;
-    };
-
-function getBearerToken(req: express.Request) {
-  const header = req.headers.authorization;
-  if (!header?.startsWith('Bearer ')) {
-    return null;
-  }
-
-  const token = header.slice('Bearer '.length).trim();
-  return token || null;
-}
-
-async function authenticateSupabaseUser(req: express.Request): Promise<AuthenticatedUser> {
-  const token = getBearerToken(req);
-  if (!token) {
-    return { ok: false, status: 401, error: 'Unauthorized' };
-  }
-
-  const db = getClient();
-  const { data, error } = await db.auth.getUser(token);
-  const userId = data.user?.id;
-  if (error || !userId) {
-    return { ok: false, status: 401, error: 'Unauthorized' };
-  }
-
-  return { ok: true, userId };
-}
-
-type GalleryAccess =
-  | {
-      ok: true;
-    }
-  | {
-      ok: false;
-      status: number;
-      error: string;
-    };
-
-async function canManageGallery(userId: string, galleryId: string): Promise<GalleryAccess> {
-  const db = getClient();
-  const { data: gallery, error: galleryError } = await db
-    .from('galleries')
-    .select('id, user_id')
-    .eq('id', galleryId)
-    .eq('is_deleted', false)
-    .single();
-
-  if (galleryError || !gallery) {
-    return { ok: false, status: 404, error: 'Gallery not found' };
-  }
-
-  if (gallery.user_id === userId) {
-    return { ok: true };
-  }
-
-  const { data: userRole } = await db
-    .from('users')
-    .select('role')
-    .eq('id', userId)
-    .single();
-
-  if (userRole?.role === 'admin') {
-    return { ok: true };
-  }
-
-  return { ok: false, status: 403, error: 'Forbidden' };
-}
-
 const SUPPORTED_MIMETYPES = [
   'image/jpeg',
   'image/jpg',
@@ -663,16 +586,6 @@ app.post('/api/galleries/:galleryId/reprocess', async (req, res) => {
       return res.status(400).json({ error: 'Invalid gallery ID' });
     }
 
-    const auth = await authenticateSupabaseUser(req);
-    if (!auth.ok) {
-      return res.status(auth.status).json({ error: auth.error });
-    }
-
-    const galleryAccess = await canManageGallery(auth.userId, galleryId);
-    if (!galleryAccess.ok) {
-      return res.status(galleryAccess.status).json({ error: galleryAccess.error });
-    }
-
     const body = (req.body ?? {}) as { force?: unknown; limit?: unknown };
     const result = await reprocessJobs.start(galleryId, {
       force: body.force === true,
@@ -713,19 +626,9 @@ app.get('/api/reprocess/jobs/:jobId', async (req, res) => {
     return res.status(400).json({ error: 'Missing job ID' });
   }
 
-  const auth = await authenticateSupabaseUser(req);
-  if (!auth.ok) {
-    return res.status(auth.status).json({ error: auth.error });
-  }
-
   const job = reprocessJobs.get(jobId);
   if (!job) {
     return res.status(404).json({ error: 'Job not found' });
-  }
-
-  const galleryAccess = await canManageGallery(auth.userId, job.galleryId);
-  if (!galleryAccess.ok) {
-    return res.status(galleryAccess.status).json({ error: galleryAccess.error });
   }
 
   return res.json({
