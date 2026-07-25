@@ -19,6 +19,8 @@ export async function GET() {
           host?: string;
           error?: string;
           status?: number;
+          cloudflareAccessHeadersConfigured?: boolean;
+          blockedBy?: string;
         },
       },
     };
@@ -42,6 +44,9 @@ export async function GET() {
         const imageServiceUrl = imageServiceConfig.imageServiceUrl;
         health.diagnostics.imageService = {
           host: new URL(imageServiceUrl).host,
+          cloudflareAccessHeadersConfigured: Boolean(
+            process.env.CLOUDFLARE_ACCESS_CLIENT_ID && process.env.CLOUDFLARE_ACCESS_CLIENT_SECRET
+          ),
         };
 
         // Create timeout controller for fetch
@@ -57,6 +62,9 @@ export async function GET() {
         clearTimeout(timeoutId);
         health.checks.imageService = response.ok ? 'ok' : 'error';
         health.diagnostics.imageService.status = response.status;
+        if (response.headers.has('cf-access-domain') || response.headers.has('cf-access-aud')) {
+          health.diagnostics.imageService.blockedBy = 'cloudflare-access';
+        }
         if (!response.ok) {
           health.diagnostics.imageService.error = `HTTP ${response.status}`;
         }
