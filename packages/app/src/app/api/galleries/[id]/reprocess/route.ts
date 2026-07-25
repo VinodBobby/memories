@@ -94,7 +94,8 @@ export async function POST(
       },
       body: JSON.stringify(body),
     });
-  } catch {
+  } catch (error) {
+    console.error('[Reprocess] Image service start request failed:', error);
     return NextResponse.json({ error: 'Image service is unavailable' }, { status: 502 });
   }
 
@@ -133,7 +134,8 @@ export async function GET(
         Authorization: `Bearer ${access.accessToken}`,
       },
     });
-  } catch {
+  } catch (error) {
+    console.error('[Reprocess] Image service status request failed:', error);
     return NextResponse.json({ error: 'Image service is unavailable' }, { status: 502 });
   }
 

@@ -1,5 +1,6 @@
 import { NextResponse } from 'next/server';
 import { createAuthServer } from '@/lib/auth/server';
+import { getImageServiceServerUrl } from '@/lib/image-service';
 
 export async function GET() {
   try {
@@ -12,6 +13,13 @@ export async function GET() {
       checks: {
         database: 'unknown',
         imageService: 'unknown',
+      },
+      diagnostics: {
+        imageService: null as null | {
+          host?: string;
+          error?: string;
+          status?: number;
+        },
       },
     };
 
@@ -26,23 +34,38 @@ export async function GET() {
 
     // Check image service connection
     try {
-      const imageServiceUrl =
-        process.env.NEXT_PUBLIC_IMAGE_SERVICE_URL || 'http://localhost:8081';
-      
-      // Create timeout controller for fetch
-      const controller = new AbortController();
-      const timeoutId = setTimeout(() => controller.abort(), 3000);
-      
-      const response = await fetch(`${imageServiceUrl}/health`, {
-        method: 'GET',
-        headers: { 'Content-Type': 'application/json' },
-        signal: controller.signal,
-      });
-      
-      clearTimeout(timeoutId);
-      health.checks.imageService = response.ok ? 'ok' : 'error';
+      const imageServiceConfig = getImageServiceServerUrl({ allowPublicUrl: true });
+      if (!imageServiceConfig.ok) {
+        health.checks.imageService = 'error';
+        health.diagnostics.imageService = { error: imageServiceConfig.error };
+      } else {
+        const imageServiceUrl = imageServiceConfig.imageServiceUrl;
+        health.diagnostics.imageService = {
+          host: new URL(imageServiceUrl).host,
+        };
+
+        // Create timeout controller for fetch
+        const controller = new AbortController();
+        const timeoutId = setTimeout(() => controller.abort(), 3000);
+
+        const response = await fetch(`${imageServiceUrl}/health`, {
+          method: 'GET',
+          headers: { 'Content-Type': 'application/json' },
+          signal: controller.signal,
+        });
+
+        clearTimeout(timeoutId);
+        health.checks.imageService = response.ok ? 'ok' : 'error';
+        health.diagnostics.imageService.status = response.status;
+        if (!response.ok) {
+          health.diagnostics.imageService.error = `HTTP ${response.status}`;
+        }
+      }
     } catch (error) {
       health.checks.imageService = 'error';
+      health.diagnostics.imageService = {
+        error: error instanceof Error ? error.message : 'Image service request failed',
+      };
     }
 
     // Determine overall status
@@ -64,4 +87,3 @@ export async function GET() {
     );
   }
 }
-

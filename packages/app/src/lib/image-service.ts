@@ -50,11 +50,28 @@ function isLocalImageServiceUrl(value: string) {
 export function getImageServiceServerUrl(
   options: ImageServiceServerUrlOptions = {},
 ): ImageServiceServerUrlConfig {
-  const publicUrl = process.env.NEXT_PUBLIC_IMAGE_SERVICE_URL || 'http://localhost:8081';
+  const configuredPublicUrl = process.env.NEXT_PUBLIC_IMAGE_SERVICE_URL;
+  const publicUrl = configuredPublicUrl || 'http://localhost:8081';
   const internalUrl = process.env.IMAGE_SERVICE_INTERNAL_URL;
   const canUsePublicUrl =
     options.allowPublicUrl === true || process.env.NODE_ENV !== 'production' || isLocalImageServiceUrl(publicUrl);
   const imageServiceUrl = internalUrl || (canUsePublicUrl ? publicUrl : null);
+
+  if (process.env.NODE_ENV === 'production' && imageServiceUrl && isLocalImageServiceUrl(imageServiceUrl)) {
+    return {
+      ok: false,
+      error:
+        'Image service URL is configured as localhost, which is not reachable from Vercel. Set IMAGE_SERVICE_INTERNAL_URL or NEXT_PUBLIC_IMAGE_SERVICE_URL to the deployed image-service URL.',
+    };
+  }
+
+  if (process.env.NODE_ENV === 'production' && !internalUrl && !configuredPublicUrl) {
+    return {
+      ok: false,
+      error:
+        'Image service URL is not configured. Set IMAGE_SERVICE_INTERNAL_URL or NEXT_PUBLIC_IMAGE_SERVICE_URL to the deployed image-service URL.',
+    };
+  }
 
   if (!imageServiceUrl) {
     return {
