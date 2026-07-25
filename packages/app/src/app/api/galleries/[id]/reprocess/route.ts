@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { createAuthServer } from '@/lib/auth/server';
 import { isAdmin } from '@/lib/auth/roles';
-import { getImageServiceServerUrl } from '@/lib/image-service';
+import { getImageServiceRequestHeaders, getImageServiceServerUrl } from '@/lib/image-service';
 
 async function canManageGallery(galleryId: string) {
   const auth = await createAuthServer();
@@ -88,10 +88,10 @@ export async function POST(
   try {
     serviceResponse = await fetch(`${config.imageServiceUrl}/api/galleries/${id}/reprocess`, {
       method: 'POST',
-      headers: {
+      headers: getImageServiceRequestHeaders({
         'Content-Type': 'application/json',
         Authorization: `Bearer ${access.accessToken}`,
-      },
+      }),
       body: JSON.stringify(body),
     });
   } catch (error) {
@@ -130,9 +130,9 @@ export async function GET(
   let serviceResponse: Response;
   try {
     serviceResponse = await fetch(`${config.imageServiceUrl}/api/reprocess/jobs/${encodeURIComponent(jobId)}`, {
-      headers: {
+      headers: getImageServiceRequestHeaders({
         Authorization: `Bearer ${access.accessToken}`,
-      },
+      }),
     });
   } catch (error) {
     console.error('[Reprocess] Image service status request failed:', error);

@@ -1,6 +1,6 @@
 import { NextResponse } from 'next/server';
 import { createAuthServer } from '@/lib/auth/server';
-import { getImageServiceServerUrl } from '@/lib/image-service';
+import { getImageServiceRequestHeaders, getImageServiceServerUrl } from '@/lib/image-service';
 
 export async function GET() {
   try {
@@ -50,7 +50,7 @@ export async function GET() {
 
         const response = await fetch(`${imageServiceUrl}/health`, {
           method: 'GET',
-          headers: { 'Content-Type': 'application/json' },
+          headers: getImageServiceRequestHeaders({ 'Content-Type': 'application/json' }),
           signal: controller.signal,
         });
 

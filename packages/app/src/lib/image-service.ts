@@ -38,6 +38,23 @@ type ImageServiceServerUrlOptions = {
   allowPublicUrl?: boolean;
 };
 
+export function getImageServiceRequestHeaders(
+  headers: HeadersInit = {},
+): HeadersInit {
+  const cloudflareAccessClientId = process.env.CLOUDFLARE_ACCESS_CLIENT_ID;
+  const cloudflareAccessClientSecret = process.env.CLOUDFLARE_ACCESS_CLIENT_SECRET;
+
+  if (!cloudflareAccessClientId || !cloudflareAccessClientSecret) {
+    return headers;
+  }
+
+  return {
+    ...headers,
+    'CF-Access-Client-Id': cloudflareAccessClientId,
+    'CF-Access-Client-Secret': cloudflareAccessClientSecret,
+  };
+}
+
 function isLocalImageServiceUrl(value: string) {
   try {
     const url = new URL(value);
