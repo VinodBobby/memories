@@ -6,9 +6,10 @@ import { execa } from 'execa';
 import type { VideoProcessingResult } from '@memories/shared';
 import { sanitizeFilename } from './filename-utils';
 
-const THUMBNAIL_WIDTH = 600;
-const THUMBNAIL_HEIGHT = 600;
-const THUMBNAIL_QUALITY = 90;
+const THUMBNAIL_WIDTH = 900;
+const THUMBNAIL_HEIGHT = 900;
+const THUMBNAIL_QUALITY = 95;
+export const VIDEO_THUMBNAIL_SPEC_VERSION = 1;
 
 export const SUPPORTED_VIDEO_EXTENSIONS = [
   'mp4', 'mov', 'webm', 'avi', 'mkv', 'm4v', 'wmv', 'flv', '3gp',
@@ -53,6 +54,10 @@ interface VideoMetadata {
   height: number;
   duration: number;
 }
+
+type VideoThumbnailResult = {
+  thumbnail_path: string;
+};
 
 async function getVideoMetadata(inputPath: string): Promise<VideoMetadata> {
   const { stdout } = await execa('ffprobe', [
@@ -146,40 +151,16 @@ export async function processVideo(
     ], { timeout: 1_800_000 });
   }
 
-  // Generate thumbnail from video (frame at 1 second or 10% of duration)
-  const thumbnailTime = Math.min(1, metadata.duration * 0.1);
-  const thumbnailTempPath = path.join(videoDir, `${fileId}-${baseName}-thumb-temp.jpg`);
-  const thumbnailPath = path.join(videoDir, `${fileId}-${baseName}-thumb.webp`);
+  const thumbnail = await generateVideoThumbnail(inputPath, originalFilename, videoDir, {
+    fileId,
+    duration: metadata.duration,
+  });
 
-  await execa('ffmpeg', [
-    '-i', inputPath,
-    '-ss', thumbnailTime.toString(),
-    '-vframes', '1',
-    '-vf', `scale=${THUMBNAIL_WIDTH}:${THUMBNAIL_HEIGHT}:force_original_aspect_ratio=increase,crop=${THUMBNAIL_WIDTH}:${THUMBNAIL_HEIGHT}`,
-    '-y',
-    thumbnailTempPath,
-  ], { timeout: 30_000 });
-
-  // Convert thumbnail to WebP using Sharp for consistency
-  const sharp = (await import('sharp')).default;
-  await sharp(thumbnailTempPath)
-    .webp({ quality: THUMBNAIL_QUALITY, effort: 4 })
-    .toFile(thumbnailPath);
-  await fs.unlink(thumbnailTempPath).catch(() => {});
-
-  // Compute hashes for cache busting
-  const [videoHash, thumbnailHash] = await Promise.all([
-    computeFileHash(mp4Path),
-    computeFileHash(thumbnailPath),
-  ]);
-
+  // Compute hash for cache busting
+  const videoHash = await computeFileHash(mp4Path);
   const mp4PathWithHash = path.join(videoDir, `${fileId}-${baseName}-${videoHash}.mp4`);
-  const thumbnailPathWithHash = path.join(videoDir, `${fileId}-${baseName}-thumb-${thumbnailHash}.webp`);
 
-  await Promise.all([
-    fs.rename(mp4Path, mp4PathWithHash),
-    fs.rename(thumbnailPath, thumbnailPathWithHash),
-  ]);
+  await fs.rename(mp4Path, mp4PathWithHash);
 
   const stats = await fs.stat(mp4PathWithHash);
 
@@ -189,11 +170,56 @@ export async function processVideo(
   return {
     original_path: path.relative(videoDir, originalVideoPath),
     video_path: path.relative(videoDir, mp4PathWithHash),
-    thumbnail_path: path.relative(videoDir, thumbnailPathWithHash),
+    thumbnail_path: thumbnail.thumbnail_path,
     width: metadata.width,
     height: metadata.height,
     file_size: stats.size,
     duration: metadata.duration,
+  };
+}
+
+export async function generateVideoThumbnail(
+  inputPath: string,
+  originalFilename: string,
+  videoDir: string,
+  options: { fileId?: string; duration?: number } = {}
+): Promise<VideoThumbnailResult> {
+  await ensureDirectory(videoDir);
+
+  const fileId = options.fileId || uuidv4();
+  const ext = path.extname(originalFilename);
+  const baseName = sanitizeFilename(path.basename(originalFilename, ext));
+  const duration = options.duration ?? (await getVideoMetadata(inputPath)).duration;
+
+  const thumbnailTime = Math.min(1, duration * 0.1);
+  const thumbnailTempPath = path.join(videoDir, `${fileId}-${baseName}-thumb-temp.png`);
+  const thumbnailPath = path.join(videoDir, `${fileId}-${baseName}-thumb.webp`);
+
+  try {
+    await execa('ffmpeg', [
+      '-i', inputPath,
+      '-ss', thumbnailTime.toString(),
+      '-vframes', '1',
+      '-vf', `scale=${THUMBNAIL_WIDTH}:${THUMBNAIL_HEIGHT}:force_original_aspect_ratio=increase,crop=${THUMBNAIL_WIDTH}:${THUMBNAIL_HEIGHT}`,
+      '-y',
+      thumbnailTempPath,
+    ], { timeout: 30_000 });
+
+    const sharp = (await import('sharp')).default;
+    await sharp(thumbnailTempPath)
+      .sharpen()
+      .webp({ quality: THUMBNAIL_QUALITY, effort: 4 })
+      .toFile(thumbnailPath);
+  } finally {
+    await fs.unlink(thumbnailTempPath).catch(() => {});
+  }
+
+  const thumbnailHash = await computeFileHash(thumbnailPath);
+  const thumbnailPathWithHash = path.join(videoDir, `${fileId}-${baseName}-thumb-${thumbnailHash}.webp`);
+  await fs.rename(thumbnailPath, thumbnailPathWithHash);
+
+  return {
+    thumbnail_path: path.relative(videoDir, thumbnailPathWithHash),
   };
 }
 

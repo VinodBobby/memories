@@ -2,6 +2,7 @@ import fs from 'fs/promises';
 import path from 'path';
 import { randomUUID } from 'crypto';
 import { generateImageDerivatives, IMAGE_PROCESSING_SPEC_VERSION } from './image-processor';
+import { generateVideoThumbnail, VIDEO_THUMBNAIL_SPEC_VERSION } from './video-processor';
 import { getClient } from './db-client';
 import { ProcessingQueue } from './processing-queue';
 
@@ -48,7 +49,9 @@ type ReprocessPhotoRecord = {
 
 type ReprocessJobManagerOptions = {
   processedDir: string;
+  videoDir: string;
   imageQueue: ProcessingQueue;
+  videoQueue: ProcessingQueue;
   batchSize?: number;
   retentionMs?: number;
   maxJobs?: number;
@@ -77,6 +80,11 @@ function isVideoRecord(photo: ReprocessPhotoRecord) {
 
 function getSpecVersion(metadata: Record<string, unknown> | null) {
   const value = metadata?.image_processing_spec_version;
+  return typeof value === 'number' ? value : 0;
+}
+
+function getVideoThumbnailSpecVersion(metadata: Record<string, unknown> | null) {
+  const value = metadata?.video_thumbnail_spec_version;
   return typeof value === 'number' ? value : 0;
 }
 
@@ -118,10 +126,10 @@ function getErrorMessage(error: unknown) {
   return error instanceof Error ? error.message : 'Unknown error';
 }
 
-async function deleteProcessedFile(processedDir: string, relPath: string) {
-  const resolved = path.resolve(path.join(processedDir, relPath));
-  if (!isPathInsideDirectory(processedDir, resolved)) {
-    throw new Error(`Refusing to delete path outside processed directory: ${relPath}`);
+async function deleteFileInDirectory(baseDir: string, relPath: string) {
+  const resolved = path.resolve(path.join(baseDir, relPath));
+  if (!isPathInsideDirectory(baseDir, resolved)) {
+    throw new Error(`Refusing to delete path outside base directory: ${relPath}`);
   }
 
   try {
@@ -134,7 +142,7 @@ async function deleteProcessedFile(processedDir: string, relPath: string) {
   }
 }
 
-async function purgeCloudflarePaths(paths: string[]) {
+async function purgeCloudflarePaths(paths: Array<{ basePath: 'processed' | 'videos'; filePath: string }>) {
   const cdnUrl = process.env.NEXT_PUBLIC_CDN_URL || process.env.NEXT_PUBLIC_IMAGE_SERVICE_URL;
   const cloudflareZoneId = process.env.CLOUDFLARE_ZONE_ID;
   const cloudflareApiToken = process.env.CLOUDFLARE_API_TOKEN;
@@ -143,7 +151,7 @@ async function purgeCloudflarePaths(paths: string[]) {
     return;
   }
 
-  const purgeUrls = paths.map((filePath) => `${cdnUrl}/processed/${filePath}`);
+  const purgeUrls = paths.map(({ basePath, filePath }) => `${cdnUrl}/${basePath}/${filePath}`);
   const response = await fetch(
     `https://api.cloudflare.com/client/v4/zones/${cloudflareZoneId}/purge_cache`,
     {
@@ -164,7 +172,9 @@ async function purgeCloudflarePaths(paths: string[]) {
 
 export function createReprocessJobManager({
   processedDir,
+  videoDir,
   imageQueue,
+  videoQueue,
   batchSize = DEFAULT_BATCH_SIZE,
   retentionMs = DEFAULT_RETENTION_MS,
   maxJobs = DEFAULT_MAX_JOBS,
@@ -201,15 +211,72 @@ export function createReprocessJobManager({
   }
 
   async function reprocessPhoto(job: ReprocessJob, photo: ReprocessPhotoRecord) {
-    if (isVideoRecord(photo)) {
-      job.skipped++;
-      markUpdated(job);
-      return;
-    }
-
     if (!photo.storage_path) {
       job.failed++;
       addJobError(job, 'Original image path is missing', photo.id);
+      return;
+    }
+
+    if (isVideoRecord(photo)) {
+      if (!job.force && getVideoThumbnailSpecVersion(photo.metadata) >= VIDEO_THUMBNAIL_SPEC_VERSION) {
+        job.skipped++;
+        markUpdated(job);
+        return;
+      }
+
+      try {
+        const sourcePath = path.resolve(path.join(videoDir, photo.storage_path));
+        if (!isPathInsideDirectory(videoDir, sourcePath)) {
+          throw new Error('Original video path is outside video directory');
+        }
+
+        const sourceStats = await fs.stat(sourcePath);
+        if (!sourceStats.isFile()) {
+          throw new Error('Original video path is not a file');
+        }
+
+        const result = await videoQueue.enqueue(() =>
+          generateVideoThumbnail(sourcePath, photo.original_filename, videoDir)
+        );
+
+        const previousThumbnailPath = photo.thumbnail_path;
+        const metadata = {
+          ...(isPlainRecord(photo.metadata) ? photo.metadata : {}),
+          video_thumbnail_spec_version: VIDEO_THUMBNAIL_SPEC_VERSION,
+          video_thumbnail_reprocessed_at: nowIso(),
+        };
+
+        const db = getClient();
+        const { data: updatedPhoto, error } = await db
+          .from('photos')
+          .update({
+            thumbnail_path: result.thumbnail_path,
+            metadata,
+          })
+          .eq('id', photo.id)
+          .eq('gallery_id', job.galleryId)
+          .eq('is_deleted', false)
+          .select('id')
+          .single();
+
+        if (error || !updatedPhoto) {
+          await deleteFileInDirectory(videoDir, result.thumbnail_path).catch(() => {});
+          throw new Error(error?.message || 'Video thumbnail was not updated');
+        }
+
+        if (previousThumbnailPath && previousThumbnailPath !== result.thumbnail_path) {
+          await purgeCloudflarePaths([{ basePath: 'videos', filePath: previousThumbnailPath }]).catch((error) => {
+            console.error('[Reprocess] CDN purge failed:', getErrorMessage(error));
+          });
+          await deleteFileInDirectory(videoDir, previousThumbnailPath).catch(() => {});
+        }
+
+        job.processed++;
+        markUpdated(job);
+      } catch (error) {
+        job.failed++;
+        addJobError(job, getErrorMessage(error), photo.id);
+      }
       return;
     }
 
@@ -263,17 +330,17 @@ export function createReprocessJobManager({
 
       if (error || !updatedPhoto) {
         await Promise.allSettled([
-          deleteProcessedFile(processedDir, result.webp_path),
-          deleteProcessedFile(processedDir, result.thumbnail_path),
+          deleteFileInDirectory(processedDir, result.webp_path),
+          deleteFileInDirectory(processedDir, result.thumbnail_path),
         ]);
         throw new Error(error?.message || 'Photo was not updated');
       }
 
       if (previousPaths.length > 0) {
-        await purgeCloudflarePaths(previousPaths).catch((error) => {
+        await purgeCloudflarePaths(previousPaths.map((filePath) => ({ basePath: 'processed' as const, filePath }))).catch((error) => {
           console.error('[Reprocess] CDN purge failed:', getErrorMessage(error));
         });
-        await Promise.allSettled(previousPaths.map((filePath) => deleteProcessedFile(processedDir, filePath)));
+        await Promise.allSettled(previousPaths.map((filePath) => deleteFileInDirectory(processedDir, filePath)));
       }
 
       job.processed++;

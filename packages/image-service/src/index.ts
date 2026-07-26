@@ -62,7 +62,9 @@ const imageQueue = new ProcessingQueue(MAX_CONCURRENT_IMAGE_PROCESSING, 'image')
 const videoQueue = new ProcessingQueue(MAX_CONCURRENT_VIDEO_PROCESSING, 'video');
 const reprocessJobs = createReprocessJobManager({
   processedDir: PROCESSED_DIR,
+  videoDir: VIDEO_DIR,
   imageQueue,
+  videoQueue,
 });
 
 let seenCfRay = false;
