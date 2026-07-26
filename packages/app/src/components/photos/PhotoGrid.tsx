@@ -296,6 +296,16 @@ export default function PhotoGrid({
     setDeleteModal({ isOpen: true, photo });
   };
 
+  const handleLightboxClose = useCallback(() => {
+    setLightboxPhoto(null);
+  }, []);
+
+  const handleLightboxAutoplayToggle = useCallback((enabled: boolean) => {
+    setLightboxPhoto((current) => (
+      current ? { ...current, autoplay: enabled } : current
+    ));
+  }, []);
+
   const handleDeleteConfirm = async () => {
     if (!deleteModal.photo) return;
 
@@ -386,14 +396,10 @@ export default function PhotoGrid({
             videoSrc: p.videoSrc,
           }))}
           initialPhotoId={lightboxPhoto.photoId}
-          onClose={() => setLightboxPhoto(null)}
+          onClose={handleLightboxClose}
           autoplay={lightboxPhoto.autoplay}
           allowDownloads={allowDownloads}
-          onAutoplayToggle={(enabled) => {
-            if (lightboxPhoto) {
-              setLightboxPhoto({ ...lightboxPhoto, autoplay: enabled });
-            }
-          }}
+          onAutoplayToggle={handleLightboxAutoplayToggle}
         />
       )}
 
