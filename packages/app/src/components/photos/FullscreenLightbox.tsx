@@ -215,6 +215,13 @@ export default function FullscreenLightbox({
     onClose();
   };
 
+  const handleVideoEnded = () => {
+    if (!isAutoplay || photos.length === 0) {
+      return;
+    }
+    handleNext();
+  };
+
   if (!currentPhoto) {
     return null;
   }
@@ -281,6 +288,7 @@ export default function FullscreenLightbox({
               onLoadedMetadata={() => setIsVideoLoading(false)}
               onCanPlay={() => setIsVideoLoading(false)}
               onPlaying={() => setIsVideoLoading(false)}
+              onEnded={handleVideoEnded}
               onError={() => setIsVideoLoading(false)}
             />
             {isVideoLoading && (
