@@ -1,6 +1,6 @@
 'use client';
 
-import { useState, useRef, useCallback } from 'react';
+import { useState, useRef, useCallback, useEffect } from 'react';
 import { Upload, X, Film, CheckCircle, AlertCircle, Loader2, RotateCcw } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent } from '@/components/ui/card';
@@ -17,6 +17,7 @@ type FileStatus = 'pending' | 'uploading' | 'done' | 'error';
 
 interface TrackedFile {
   file: File;
+  previewUrl?: string;
   status: FileStatus;
   progress: number;
   error?: string;
@@ -65,7 +66,29 @@ export default function PhotoUploadArea({ galleryId, onPhotosAdded, onCancel, an
   const [trackedFiles, setTrackedFiles] = useState<TrackedFile[]>([]);
   const [uploading, setUploading] = useState(false);
   const abortRef = useRef(false);
+  const trackedFilesRef = useRef<TrackedFile[]>([]);
+  const xhrsRef = useRef<Set<XMLHttpRequest>>(new Set());
+  const mountedRef = useRef(true);
   const auth = useAuth();
+
+  useEffect(() => {
+    trackedFilesRef.current = trackedFiles;
+  }, [trackedFiles]);
+
+  useEffect(() => {
+    return () => {
+      mountedRef.current = false;
+      abortRef.current = true;
+      const activeXhrs = xhrsRef.current;
+      const currentTrackedFiles = trackedFilesRef.current;
+      activeXhrs.forEach((xhr) => xhr.abort());
+      currentTrackedFiles.forEach((tracked) => {
+        if (tracked.previewUrl) {
+          URL.revokeObjectURL(tracked.previewUrl);
+        }
+      });
+    };
+  }, []);
 
   const handleDrag = (e: React.DragEvent) => {
     e.preventDefault();
@@ -92,6 +115,7 @@ export default function PhotoUploadArea({ galleryId, onPhotosAdded, onCancel, an
     const supported = files.filter(isSupportedMediaFile);
     const newTracked: TrackedFile[] = supported.map(file => ({
       file,
+      previewUrl: file.type.startsWith('video/') ? undefined : URL.createObjectURL(file),
       status: 'pending',
       progress: 0,
       retryable: false,
@@ -113,11 +137,30 @@ export default function PhotoUploadArea({ galleryId, onPhotosAdded, onCancel, an
   };
 
   const handleRemoveFile = (index: number) => {
-    setTrackedFiles(prev => prev.filter((_, i) => i !== index));
+    setTrackedFiles(prev => {
+      const next = [...prev];
+      const [removed] = next.splice(index, 1);
+      if (removed?.previewUrl) {
+        URL.revokeObjectURL(removed.previewUrl);
+      }
+      return next;
+    });
   };
 
   const updateFile = useCallback((index: number, updates: Partial<TrackedFile>) => {
+    if (!mountedRef.current) return;
     setTrackedFiles(prev => prev.map((f, i) => i === index ? { ...f, ...updates } : f));
+  }, []);
+
+  const clearTrackedFiles = useCallback(() => {
+    setTrackedFiles(prev => {
+      prev.forEach((tracked) => {
+        if (tracked.previewUrl) {
+          URL.revokeObjectURL(tracked.previewUrl);
+        }
+      });
+      return [];
+    });
   }, []);
 
   const uploadSingleFile = async (
@@ -141,6 +184,7 @@ export default function PhotoUploadArea({ galleryId, onPhotosAdded, onCancel, an
 
         const xhr = new XMLHttpRequest();
         await new Promise<void>((resolve, reject) => {
+          xhrsRef.current.add(xhr);
           xhr.upload.addEventListener('progress', (e) => {
             if (e.lengthComputable) {
               updateFile(index, { progress: Math.round((e.loaded / e.total) * 100) });
@@ -157,6 +201,8 @@ export default function PhotoUploadArea({ galleryId, onPhotosAdded, onCancel, an
           xhr.addEventListener('abort', () => reject(new UploadError('Aborted', false)));
           xhr.open('POST', uploadUrl);
           xhr.send(formData);
+        }).finally(() => {
+          xhrsRef.current.delete(xhr);
         });
 
         updateFile(index, { status: 'done', progress: 100, retryable: false });
@@ -226,12 +272,15 @@ export default function PhotoUploadArea({ galleryId, onPhotosAdded, onCancel, an
       }
 
       if (!abortRef.current && onPhotosAdded) {
+        clearTrackedFiles();
         onPhotosAdded();
       }
     } catch (err) {
       console.error('Upload error:', err);
     } finally {
-      setUploading(false);
+      if (mountedRef.current) {
+        setUploading(false);
+      }
     }
   };
 
@@ -320,7 +369,7 @@ export default function PhotoUploadArea({ galleryId, onPhotosAdded, onCancel, an
                   </div>
                 ) : (
                   <img
-                    src={URL.createObjectURL(tracked.file)}
+                    src={tracked.previewUrl}
                     alt={tracked.file.name}
                     className="w-full h-24 object-cover rounded-lg bg-muted"
                   />
@@ -366,8 +415,11 @@ export default function PhotoUploadArea({ galleryId, onPhotosAdded, onCancel, an
               variant="outline"
               onClick={() => {
                 abortRef.current = true;
-                setTrackedFiles([]);
-                setUploading(false);
+                xhrsRef.current.forEach((xhr) => xhr.abort());
+                clearTrackedFiles();
+                if (mountedRef.current) {
+                  setUploading(false);
+                }
                 if (onCancel) onCancel();
               }}
               disabled={false}
