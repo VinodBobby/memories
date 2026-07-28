@@ -76,10 +76,11 @@ export default function PhotoUploadArea({ galleryId, onPhotosAdded, onCancel, an
   }, [trackedFiles]);
 
   useEffect(() => {
+    const activeXhrs = xhrsRef.current;
+
     return () => {
       mountedRef.current = false;
       abortRef.current = true;
-      const activeXhrs = xhrsRef.current;
       const currentTrackedFiles = trackedFilesRef.current;
       activeXhrs.forEach((xhr) => xhr.abort());
       currentTrackedFiles.forEach((tracked) => {
