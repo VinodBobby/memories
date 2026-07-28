@@ -515,17 +515,17 @@ function PhotoCard({
           onClick={() => onFullscreen(photo)}
           aria-label={`${photo.isVideo ? 'Play' : 'View'} ${photo.original_filename}`}
         />
-        <div className="pointer-events-none absolute inset-0 bg-gradient-to-t from-black/65 via-black/15 to-transparent opacity-0 transition-opacity group-hover:opacity-100 group-focus-within:opacity-100 max-lg:from-black/35 max-lg:via-transparent max-lg:opacity-100 [@media(hover:none)]:from-black/35 [@media(hover:none)]:via-transparent [@media(hover:none)]:opacity-100 [@media(pointer:coarse)]:from-black/35 [@media(pointer:coarse)]:via-transparent [@media(pointer:coarse)]:opacity-100">
+        <div className="pointer-events-none absolute inset-0 bg-gradient-to-t from-black/35 via-transparent to-transparent opacity-0 transition-opacity group-hover:opacity-100 group-focus-within:opacity-100 max-lg:opacity-100 [@media(hover:none)]:opacity-100 [@media(pointer:coarse)]:opacity-100">
           <p className="absolute inset-x-0 bottom-0 px-3 pb-3 text-xs font-medium text-white truncate max-lg:hidden [@media(hover:none)]:hidden [@media(pointer:coarse)]:hidden">
             {photo.original_filename}
           </p>
         </div>
-        <div className="pointer-events-none absolute inset-0 z-20 flex items-center justify-center gap-2 bg-black/0 px-2 transition-colors group-hover:bg-black/20 group-focus-within:bg-black/20 max-lg:items-end max-lg:justify-end max-lg:gap-1.5 max-lg:p-2 [@media(hover:none)]:items-end [@media(hover:none)]:justify-end [@media(hover:none)]:gap-1.5 [@media(hover:none)]:p-2 [@media(pointer:coarse)]:items-end [@media(pointer:coarse)]:justify-end [@media(pointer:coarse)]:gap-1.5 [@media(pointer:coarse)]:p-2">
+        <div className="pointer-events-none absolute inset-0 z-20 flex items-center justify-center gap-2 bg-black/0 px-2 transition-colors max-lg:items-end max-lg:justify-end max-lg:gap-1.5 max-lg:p-2 [@media(hover:none)]:items-end [@media(hover:none)]:justify-end [@media(hover:none)]:gap-1.5 [@media(hover:none)]:p-2 [@media(pointer:coarse)]:items-end [@media(pointer:coarse)]:justify-end [@media(pointer:coarse)]:gap-1.5 [@media(pointer:coarse)]:p-2">
           <Button
             size="icon"
             variant="outline"
             onClick={() => onFullscreen(photo)}
-            className="pointer-events-auto h-11 w-11 opacity-0 transition-opacity bg-white/90 hover:bg-white text-black group-hover:opacity-100 group-focus-within:opacity-100 max-lg:bg-white/10 max-lg:border-white/20 max-lg:text-white max-lg:backdrop-blur-sm max-lg:opacity-100 max-lg:hover:bg-white/20 [@media(hover:none)]:bg-white/10 [@media(hover:none)]:border-white/20 [@media(hover:none)]:text-white [@media(hover:none)]:backdrop-blur-sm [@media(hover:none)]:opacity-100 [@media(hover:none)]:hover:bg-white/20 [@media(pointer:coarse)]:bg-white/10 [@media(pointer:coarse)]:border-white/20 [@media(pointer:coarse)]:text-white [@media(pointer:coarse)]:backdrop-blur-sm [@media(pointer:coarse)]:opacity-100 [@media(pointer:coarse)]:hover:bg-white/20"
+            className="pointer-events-auto h-11 w-11 bg-white/10 border-white/20 text-white opacity-0 backdrop-blur-sm transition-opacity hover:bg-white/20 group-hover:opacity-100 group-focus-within:opacity-100 max-lg:opacity-100 [@media(hover:none)]:opacity-100 [@media(pointer:coarse)]:opacity-100"
             title="View fullscreen"
             aria-label={`View ${photo.original_filename} fullscreen`}
           >
@@ -535,7 +535,7 @@ function PhotoCard({
             size="icon"
             variant="outline"
             onClick={() => onAutoplay(photo)}
-            className="pointer-events-auto h-11 w-11 opacity-0 transition-opacity bg-white/90 hover:bg-white text-black group-hover:opacity-100 group-focus-within:opacity-100 max-lg:bg-white/10 max-lg:border-white/20 max-lg:text-white max-lg:backdrop-blur-sm max-lg:opacity-100 max-lg:hover:bg-white/20 [@media(hover:none)]:bg-white/10 [@media(hover:none)]:border-white/20 [@media(hover:none)]:text-white [@media(hover:none)]:backdrop-blur-sm [@media(hover:none)]:opacity-100 [@media(hover:none)]:hover:bg-white/20 [@media(pointer:coarse)]:bg-white/10 [@media(pointer:coarse)]:border-white/20 [@media(pointer:coarse)]:text-white [@media(pointer:coarse)]:backdrop-blur-sm [@media(pointer:coarse)]:opacity-100 [@media(pointer:coarse)]:hover:bg-white/20"
+            className="pointer-events-auto h-11 w-11 bg-white/10 border-white/20 text-white opacity-0 backdrop-blur-sm transition-opacity hover:bg-white/20 group-hover:opacity-100 group-focus-within:opacity-100 max-lg:opacity-100 [@media(hover:none)]:opacity-100 [@media(pointer:coarse)]:opacity-100"
             title="Autoplay slideshow"
             aria-label={`Start slideshow from ${photo.original_filename}`}
           >
@@ -544,10 +544,10 @@ function PhotoCard({
           {canDelete && (
             <Button
               size="icon"
-              variant="ghost"
+              variant="outline"
               onClick={(e) => onDeleteClick(photo, e)}
               disabled={deletingPhotoId === photo.id}
-              className="pointer-events-auto h-11 w-11 opacity-0 transition-opacity bg-destructive hover:bg-destructive/90 text-destructive-foreground group-hover:opacity-100 group-focus-within:opacity-100 max-lg:bg-white/10 max-lg:border max-lg:border-white/20 max-lg:text-white max-lg:backdrop-blur-sm max-lg:opacity-100 max-lg:hover:bg-white/20 [@media(hover:none)]:bg-white/10 [@media(hover:none)]:border [@media(hover:none)]:border-white/20 [@media(hover:none)]:text-white [@media(hover:none)]:backdrop-blur-sm [@media(hover:none)]:opacity-100 [@media(hover:none)]:hover:bg-white/20 [@media(pointer:coarse)]:bg-white/10 [@media(pointer:coarse)]:border [@media(pointer:coarse)]:border-white/20 [@media(pointer:coarse)]:text-white [@media(pointer:coarse)]:backdrop-blur-sm [@media(pointer:coarse)]:opacity-100 [@media(pointer:coarse)]:hover:bg-white/20"
+              className="pointer-events-auto h-11 w-11 bg-white/10 border-white/20 text-white opacity-0 backdrop-blur-sm transition-opacity hover:bg-white/20 group-hover:opacity-100 group-focus-within:opacity-100 max-lg:opacity-100 [@media(hover:none)]:opacity-100 [@media(pointer:coarse)]:opacity-100"
               title="Delete media"
               aria-label={`Delete ${photo.original_filename}`}
             >
