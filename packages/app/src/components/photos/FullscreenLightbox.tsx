@@ -1,7 +1,7 @@
 'use client';
 
 import { useState, useEffect, useRef, useCallback } from 'react';
-import { X, ChevronLeft, ChevronRight, Download, Loader2 } from 'lucide-react';
+import { X, ChevronLeft, ChevronRight, Download, Loader2, Pause, Play } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 
 interface Photo {
@@ -439,6 +439,14 @@ export default function FullscreenLightbox({
     return null;
   }
 
+  const handleAutoplayClick = (event: React.MouseEvent) => {
+    event.preventDefault();
+    event.stopPropagation();
+    const newAutoplay = !isAutoplay;
+    setIsAutoplay(newAutoplay);
+    onAutoplayToggle?.(newAutoplay);
+  };
+
   return (
     <div
       ref={containerRef}
@@ -543,14 +551,24 @@ export default function FullscreenLightbox({
         )}
       </div>
 
-      {/* Photo info and controls - overlaying the image */}
-      <div className="absolute bottom-0 left-0 right-0 w-full pb-6 pt-12 flex flex-col items-center gap-4 bg-gradient-to-t from-black/80 via-black/60 to-transparent z-40">
-        <p className="text-white/60 text-xs sm:text-sm">
-          {currentIndex + 1} / {photos.length}
-        </p>
+      {currentPhoto.isVideo ? (
+        <>
+          <div className="absolute top-4 left-4 z-40 flex items-center gap-2">
+            <p className="rounded-md bg-black/70 px-3 py-2 text-xs text-white shadow-lg sm:text-sm">
+              {currentIndex + 1} / {photos.length}
+            </p>
+            <Button
+              size="icon"
+              variant="outline"
+              onClick={handleAutoplayClick}
+              className="border-white/40 bg-black/70 text-white shadow-lg hover:bg-black/90 hover:text-white"
+              aria-label={isAutoplay ? 'Pause slideshow' : 'Start slideshow'}
+              title={isAutoplay ? 'Pause slideshow' : 'Start slideshow'}
+            >
+              {isAutoplay ? <Pause className="w-5 h-5" /> : <Play className="w-5 h-5" />}
+            </Button>
+          </div>
 
-        {/* Navigation and controls */}
-        <div className="flex items-center justify-center gap-4 flex-wrap">
           <Button
             size="icon"
             variant="outline"
@@ -559,25 +577,10 @@ export default function FullscreenLightbox({
               e.stopPropagation();
               handlePrevious();
             }}
-            className="bg-white/10 border-white/20 text-white hover:bg-white/20"
-            aria-label="Previous photo"
+            className="absolute left-4 top-1/2 z-40 h-11 w-11 -translate-y-1/2 border-white/40 bg-black/70 text-white shadow-lg hover:bg-black/90 hover:text-white"
+            aria-label="Previous media"
           >
             <ChevronLeft className="w-5 h-5" />
-          </Button>
-
-          <Button
-            variant="outline"
-            onClick={(e) => {
-              e.preventDefault();
-              e.stopPropagation();
-              const newAutoplay = !isAutoplay;
-              setIsAutoplay(newAutoplay);
-              onAutoplayToggle?.(newAutoplay);
-            }}
-            className="bg-white/10 border-white/20 text-white hover:bg-white/20"
-            aria-label={isAutoplay ? 'Pause slideshow' : 'Play slideshow'}
-          >
-            {isAutoplay ? 'Pause' : 'Play'}
           </Button>
 
           <Button
@@ -588,13 +591,58 @@ export default function FullscreenLightbox({
               e.stopPropagation();
               handleNext();
             }}
-            className="bg-white/10 border-white/20 text-white hover:bg-white/20"
-            aria-label="Next photo"
+            className="absolute right-4 top-1/2 z-40 h-11 w-11 -translate-y-1/2 border-white/40 bg-black/70 text-white shadow-lg hover:bg-black/90 hover:text-white"
+            aria-label="Next media"
           >
             <ChevronRight className="w-5 h-5" />
           </Button>
+        </>
+      ) : (
+        <div className="absolute bottom-0 left-0 right-0 z-40 flex w-full flex-col items-center gap-4 bg-gradient-to-t from-black/80 via-black/60 to-transparent pb-6 pt-12">
+          <p className="text-xs text-white/60 sm:text-sm">
+            {currentIndex + 1} / {photos.length}
+          </p>
+
+          <div className="flex flex-wrap items-center justify-center gap-4">
+            <Button
+              size="icon"
+              variant="outline"
+              onClick={(e) => {
+                e.preventDefault();
+                e.stopPropagation();
+                handlePrevious();
+              }}
+              className="bg-white/10 border-white/20 text-white hover:bg-white/20"
+              aria-label="Previous media"
+            >
+              <ChevronLeft className="w-5 h-5" />
+            </Button>
+
+            <Button
+              variant="outline"
+              onClick={handleAutoplayClick}
+              className="bg-white/10 border-white/20 text-white hover:bg-white/20"
+              aria-label={isAutoplay ? 'Pause slideshow' : 'Start slideshow'}
+            >
+              {isAutoplay ? 'Pause' : 'Play'}
+            </Button>
+
+            <Button
+              size="icon"
+              variant="outline"
+              onClick={(e) => {
+                e.preventDefault();
+                e.stopPropagation();
+                handleNext();
+              }}
+              className="bg-white/10 border-white/20 text-white hover:bg-white/20"
+              aria-label="Next media"
+            >
+              <ChevronRight className="w-5 h-5" />
+            </Button>
+          </div>
         </div>
-      </div>
+      )}
     </div>
   );
 }
