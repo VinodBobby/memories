@@ -131,7 +131,7 @@ export default function GalleryGrid({ galleries, userRole, currentUserId, onGall
                         size="icon"
                         variant="ghost"
                         disabled={deletingGalleryId === gallery.id}
-                        className="text-destructive/60 hover:text-destructive hover:bg-destructive/10"
+                        className="text-destructive hover:text-destructive hover:bg-destructive/10"
                         title="Delete gallery"
                       >
                         <Trash2 className="w-4 h-4" />

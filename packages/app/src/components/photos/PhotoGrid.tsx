@@ -527,7 +527,7 @@ function PhotoCard({
               variant="outline"
               onClick={(e) => onDeleteClick(photo, e)}
               disabled={deletingPhotoId === photo.id}
-              className="pointer-events-auto h-11 w-11 bg-white/5 border-red-400/60 text-white opacity-0 backdrop-blur-sm transition-opacity hover:bg-white/15 hover:border-red-300/90 group-hover:opacity-100 group-focus-within:opacity-100 max-lg:opacity-100 [@media(hover:none)]:opacity-100 [@media(pointer:coarse)]:opacity-100"
+              className="pointer-events-auto h-11 w-11 border-destructive bg-destructive/90 text-destructive-foreground shadow-lg shadow-black/30 opacity-0 transition-opacity hover:bg-destructive hover:text-destructive-foreground group-hover:opacity-100 group-focus-within:opacity-100 max-lg:opacity-100 [@media(hover:none)]:opacity-100 [@media(pointer:coarse)]:opacity-100"
               title="Delete media"
               aria-label={`Delete ${photo.original_filename}`}
             >
@@ -538,7 +538,7 @@ function PhotoCard({
             size="icon"
             variant="outline"
             onClick={() => onAutoplay(photo)}
-            className="pointer-events-auto h-11 w-11 bg-white/5 border-white/15 text-white opacity-0 backdrop-blur-sm transition-opacity hover:bg-white/15 group-hover:opacity-100 group-focus-within:opacity-100 max-lg:opacity-100 [@media(hover:none)]:opacity-100 [@media(pointer:coarse)]:opacity-100"
+            className="pointer-events-auto h-11 w-11 border-white/50 bg-black/80 text-white shadow-lg shadow-black/30 opacity-0 transition-opacity hover:bg-black/90 hover:text-white group-hover:opacity-100 group-focus-within:opacity-100 max-lg:opacity-100 [@media(hover:none)]:opacity-100 [@media(pointer:coarse)]:opacity-100"
             title="Autoplay slideshow"
             aria-label={`Start slideshow from ${photo.original_filename}`}
           >
@@ -548,7 +548,7 @@ function PhotoCard({
             size="icon"
             variant="outline"
             onClick={() => onFullscreen(photo)}
-            className="pointer-events-auto h-11 w-11 bg-white/5 border-white/15 text-white opacity-0 backdrop-blur-sm transition-opacity hover:bg-white/15 group-hover:opacity-100 group-focus-within:opacity-100 max-lg:opacity-100 [@media(hover:none)]:opacity-100 [@media(pointer:coarse)]:opacity-100"
+            className="pointer-events-auto h-11 w-11 border-white/50 bg-black/80 text-white shadow-lg shadow-black/30 opacity-0 transition-opacity hover:bg-black/90 hover:text-white group-hover:opacity-100 group-focus-within:opacity-100 max-lg:opacity-100 [@media(hover:none)]:opacity-100 [@media(pointer:coarse)]:opacity-100"
             title="View fullscreen"
             aria-label={`View ${photo.original_filename} fullscreen`}
           >
