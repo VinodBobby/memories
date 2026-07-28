@@ -83,7 +83,11 @@ export default function HeaderWithProfile({
   const displayInitials = isLoading ? "U" : getInitials(user?.name, user?.email)
 
   return (
-    <header className="sticky top-0 z-50 bg-background/95 backdrop-blur supports-[backdrop-filter]:bg-background/80 border-b border-border">
+    <header className="sticky top-0 z-50 isolate border-b border-border">
+      <div
+        aria-hidden="true"
+        className="pointer-events-none absolute inset-0 -z-10 bg-background/80 backdrop-blur [contain:paint] [transform:translateZ(0)]"
+      />
       <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-4 flex items-center justify-between gap-3">
         <div className="flex items-center gap-3 min-w-0">
           {showBackButton && (
