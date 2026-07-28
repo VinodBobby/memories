@@ -509,18 +509,25 @@ function PhotoCard({
             {photo.duration ? formatDuration(photo.duration) : 'Video'}
           </div>
         )}
-        <div className="absolute inset-0 bg-gradient-to-t from-black/70 via-black/20 to-transparent opacity-0 group-hover:opacity-100 group-focus-within:opacity-100 transition-opacity">
-          <p className="absolute inset-x-0 bottom-0 px-3 pb-3 text-xs font-medium text-white truncate">
+        <button
+          type="button"
+          className="absolute inset-0 z-10 cursor-zoom-in focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-white active:bg-black/10"
+          onClick={() => onFullscreen(photo)}
+          aria-label={`${photo.isVideo ? 'Play' : 'View'} ${photo.original_filename}`}
+        />
+        <div className="pointer-events-none absolute inset-0 bg-gradient-to-t from-black/70 via-black/20 to-transparent opacity-0 transition-opacity group-hover:opacity-100 group-focus-within:opacity-100 [@media(hover:none)]:opacity-100 [@media(pointer:coarse)]:opacity-100">
+          <p className="absolute inset-x-0 bottom-0 px-3 pb-3 text-xs font-medium text-white truncate [@media(hover:none)]:pr-40 [@media(pointer:coarse)]:pr-40">
             {photo.original_filename}
           </p>
         </div>
-        <div className="absolute inset-0 bg-black/0 group-hover:bg-black/20 group-focus-within:bg-black/20 transition-colors flex items-center justify-center gap-2 flex-wrap px-2">
+        <div className="pointer-events-none absolute inset-0 z-20 flex items-center justify-center gap-2 bg-black/0 px-2 transition-colors group-hover:bg-black/20 group-focus-within:bg-black/20 [@media(hover:none)]:items-end [@media(hover:none)]:justify-end [@media(hover:none)]:pb-3 [@media(pointer:coarse)]:items-end [@media(pointer:coarse)]:justify-end [@media(pointer:coarse)]:pb-3">
           <Button
             size="icon"
             variant="ghost"
             onClick={() => onFullscreen(photo)}
-            className="opacity-0 group-hover:opacity-100 group-focus-within:opacity-100 transition-opacity bg-white/90 hover:bg-white text-black"
-            title="Fullscreen"
+            className="pointer-events-auto h-11 w-11 opacity-0 transition-opacity bg-white/90 hover:bg-white text-black group-hover:opacity-100 group-focus-within:opacity-100 [@media(hover:none)]:opacity-100 [@media(pointer:coarse)]:opacity-100"
+            title="View fullscreen"
+            aria-label={`View ${photo.original_filename} fullscreen`}
           >
             <Maximize2 className="w-4 h-4" />
           </Button>
@@ -528,8 +535,9 @@ function PhotoCard({
             size="icon"
             variant="ghost"
             onClick={() => onAutoplay(photo)}
-            className="opacity-0 group-hover:opacity-100 group-focus-within:opacity-100 transition-opacity bg-white/90 hover:bg-white text-black"
+            className="pointer-events-auto h-11 w-11 opacity-0 transition-opacity bg-white/90 hover:bg-white text-black group-hover:opacity-100 group-focus-within:opacity-100 [@media(hover:none)]:opacity-100 [@media(pointer:coarse)]:opacity-100"
             title="Autoplay slideshow"
+            aria-label={`Start slideshow from ${photo.original_filename}`}
           >
             <Play className="w-4 h-4" />
           </Button>
@@ -539,8 +547,9 @@ function PhotoCard({
               variant="ghost"
               onClick={(e) => onDeleteClick(photo, e)}
               disabled={deletingPhotoId === photo.id}
-              className="opacity-0 group-hover:opacity-100 group-focus-within:opacity-100 transition-opacity bg-destructive hover:bg-destructive/90 text-destructive-foreground"
+              className="pointer-events-auto h-11 w-11 opacity-0 transition-opacity bg-destructive hover:bg-destructive/90 text-destructive-foreground group-hover:opacity-100 group-focus-within:opacity-100 [@media(hover:none)]:opacity-100 [@media(pointer:coarse)]:opacity-100"
               title="Delete media"
+              aria-label={`Delete ${photo.original_filename}`}
             >
               <Trash2 className="w-4 h-4" />
             </Button>

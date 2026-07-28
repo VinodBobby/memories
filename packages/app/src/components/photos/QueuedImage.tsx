@@ -1,6 +1,7 @@
 'use client';
 
 import { useRef, useState, useEffect } from 'react';
+import { Loader2 } from 'lucide-react';
 import { imageQueue } from '@/lib/image-queue';
 
 interface QueuedImageProps extends React.ImgHTMLAttributes<HTMLImageElement> {
@@ -72,28 +73,32 @@ export default function QueuedImage({
     onError?.(e);
   };
 
-  if (activeSrc) {
-    return (
-      <img
-        src={activeSrc}
-        alt={alt}
-        className={`${className || ''} transition-opacity duration-300 ${loaded ? 'opacity-100' : 'opacity-0'}`}
-        style={style}
-        onLoad={handleLoad}
-        onError={handleError}
-        decoding="async"
-        {...rest}
-      />
-    );
-  }
-
   return (
     <div
       ref={placeholderRef}
-      className={`bg-muted animate-pulse ${className || ''}`}
+      className="relative overflow-hidden bg-muted"
       style={style}
       role="img"
       aria-label={alt}
-    />
+    >
+      {activeSrc ? (
+        <img
+          src={activeSrc}
+          alt={alt}
+          className={`${className || ''} transition-opacity duration-300 ${loaded ? 'opacity-100' : 'opacity-0'}`}
+          onLoad={handleLoad}
+          onError={handleError}
+          decoding="async"
+          {...rest}
+        />
+      ) : (
+        <div className="absolute inset-0 animate-pulse" />
+      )}
+      {!loaded && (
+        <div className="absolute inset-0 z-10 flex items-center justify-center pointer-events-none text-muted-foreground/70">
+          <Loader2 className="w-6 h-6 animate-spin" />
+        </div>
+      )}
+    </div>
   );
 }
