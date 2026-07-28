@@ -521,16 +521,19 @@ function PhotoCard({
           </p>
         </div>
         <div className="pointer-events-none absolute inset-0 z-20 flex items-center justify-center gap-2 bg-black/0 px-2 transition-colors max-lg:items-end max-lg:justify-end max-lg:gap-1.5 max-lg:p-2 [@media(hover:none)]:items-end [@media(hover:none)]:justify-end [@media(hover:none)]:gap-1.5 [@media(hover:none)]:p-2 [@media(pointer:coarse)]:items-end [@media(pointer:coarse)]:justify-end [@media(pointer:coarse)]:gap-1.5 [@media(pointer:coarse)]:p-2">
-          <Button
-            size="icon"
-            variant="outline"
-            onClick={() => onFullscreen(photo)}
-            className="pointer-events-auto h-11 w-11 bg-white/10 border-white/20 text-white opacity-0 backdrop-blur-sm transition-opacity hover:bg-white/20 group-hover:opacity-100 group-focus-within:opacity-100 max-lg:opacity-100 [@media(hover:none)]:opacity-100 [@media(pointer:coarse)]:opacity-100"
-            title="View fullscreen"
-            aria-label={`View ${photo.original_filename} fullscreen`}
-          >
-            <Maximize2 className="w-4 h-4" />
-          </Button>
+          {canDelete && (
+            <Button
+              size="icon"
+              variant="outline"
+              onClick={(e) => onDeleteClick(photo, e)}
+              disabled={deletingPhotoId === photo.id}
+              className="pointer-events-auto h-11 w-11 bg-red-500/15 border-red-200/30 text-red-50 opacity-0 backdrop-blur-sm transition-opacity hover:bg-red-500/25 hover:border-red-200/45 group-hover:opacity-100 group-focus-within:opacity-100 max-lg:opacity-100 [@media(hover:none)]:opacity-100 [@media(pointer:coarse)]:opacity-100"
+              title="Delete media"
+              aria-label={`Delete ${photo.original_filename}`}
+            >
+              <Trash2 className="w-4 h-4" />
+            </Button>
+          )}
           <Button
             size="icon"
             variant="outline"
@@ -541,19 +544,16 @@ function PhotoCard({
           >
             <Play className="w-4 h-4" />
           </Button>
-          {canDelete && (
-            <Button
-              size="icon"
-              variant="outline"
-              onClick={(e) => onDeleteClick(photo, e)}
-              disabled={deletingPhotoId === photo.id}
-              className="pointer-events-auto h-11 w-11 bg-white/10 border-white/20 text-white opacity-0 backdrop-blur-sm transition-opacity hover:bg-white/20 group-hover:opacity-100 group-focus-within:opacity-100 max-lg:opacity-100 [@media(hover:none)]:opacity-100 [@media(pointer:coarse)]:opacity-100"
-              title="Delete media"
-              aria-label={`Delete ${photo.original_filename}`}
-            >
-              <Trash2 className="w-4 h-4" />
-            </Button>
-          )}
+          <Button
+            size="icon"
+            variant="outline"
+            onClick={() => onFullscreen(photo)}
+            className="pointer-events-auto h-11 w-11 bg-white/10 border-white/20 text-white opacity-0 backdrop-blur-sm transition-opacity hover:bg-white/20 group-hover:opacity-100 group-focus-within:opacity-100 max-lg:opacity-100 [@media(hover:none)]:opacity-100 [@media(pointer:coarse)]:opacity-100"
+            title="View fullscreen"
+            aria-label={`View ${photo.original_filename} fullscreen`}
+          >
+            <Maximize2 className="w-4 h-4" />
+          </Button>
         </div>
       </div>
     </div>
