@@ -164,6 +164,7 @@ export default function FullscreenLightbox({
   const [isAutoplay, setIsAutoplay] = useState(autoplay);
   const [isFullscreenMode, setIsFullscreenMode] = useState(false);
   const [isVideoLoading, setIsVideoLoading] = useState(false);
+  const [loadedPhotoId, setLoadedPhotoId] = useState<string | null>(null);
   const [zoom, setZoom] = useState<ZoomState>({ scale: MIN_ZOOM, x: 0, y: 0 });
   const [isGestureActive, setIsGestureActive] = useState(false);
   const zoomRef = useRef<ZoomState>({ scale: MIN_ZOOM, x: 0, y: 0 });
@@ -174,6 +175,7 @@ export default function FullscreenLightbox({
 
   const currentPhoto = photos[currentIndex];
   const downloadSrc = currentPhoto?.isVideo ? currentPhoto.videoSrc : currentPhoto?.src;
+  const isCurrentPhotoLoaded = currentPhoto?.id === loadedPhotoId;
 
   const updateZoom = useCallback((next: ZoomState) => {
     const clamped = clampZoomState(next);
@@ -249,7 +251,7 @@ export default function FullscreenLightbox({
 
   // Autoplay effect - skip videos during slideshow (they play on their own)
   useEffect(() => {
-    if (!isAutoplay || photos.length === 0) return;
+    if (!isAutoplay || photos.length === 0 || !isCurrentPhotoLoaded) return;
     if (currentPhoto?.isVideo) return;
 
     const interval = setInterval(() => {
@@ -257,9 +259,10 @@ export default function FullscreenLightbox({
     }, 3000);
 
     return () => clearInterval(interval);
-  }, [handleNext, isAutoplay, photos.length, currentPhoto?.isVideo]);
+  }, [handleNext, isAutoplay, isCurrentPhotoLoaded, photos.length, currentPhoto?.isVideo]);
 
   useEffect(() => {
+    setLoadedPhotoId(null);
     resetZoom();
     setIsGestureActive(false);
     gestureRef.current = null;
@@ -523,31 +526,44 @@ export default function FullscreenLightbox({
             )}
           </>
         ) : (
-          <img
-            src={currentPhoto.src || '/placeholder.svg'}
-            alt={currentPhoto.name}
-            className="object-contain"
-            style={{
-              width: '100vw',
-              height: '100vh',
-              objectFit: 'contain',
-              touchAction: 'none',
-              transform: `translate3d(${zoom.x}px, ${zoom.y}px, 0) scale(${zoom.scale})`,
-              transformOrigin: 'center center',
-              transition: isGestureActive ? 'none' : 'transform 180ms ease-out',
-              cursor: zoom.scale > MIN_ZOOM ? 'grab' : 'zoom-in',
-            }}
-            draggable={false}
-            onTouchStart={handleImageTouchStart}
-            onTouchMove={handleImageTouchMove}
-            onTouchEnd={handleImageTouchEnd}
-            onTouchCancel={() => {
-              gestureRef.current = null;
-              setIsGestureActive(false);
-              didPinchRef.current = false;
-              didMoveRef.current = false;
-            }}
-          />
+          <>
+            <img
+              key={currentPhoto.id}
+              src={currentPhoto.src || '/placeholder.svg'}
+              alt={currentPhoto.name}
+              className={`object-contain ${isCurrentPhotoLoaded ? 'opacity-100' : 'opacity-0'}`}
+              style={{
+                width: '100vw',
+                height: '100vh',
+                objectFit: 'contain',
+                touchAction: 'none',
+                transform: `translate3d(${zoom.x}px, ${zoom.y}px, 0) scale(${zoom.scale})`,
+                transformOrigin: 'center center',
+                transition: isGestureActive ? 'none' : 'transform 180ms ease-out, opacity 300ms ease',
+                cursor: zoom.scale > MIN_ZOOM ? 'grab' : 'zoom-in',
+              }}
+              draggable={false}
+              onTouchStart={handleImageTouchStart}
+              onTouchMove={handleImageTouchMove}
+              onTouchEnd={handleImageTouchEnd}
+              onTouchCancel={() => {
+                gestureRef.current = null;
+                setIsGestureActive(false);
+                didPinchRef.current = false;
+                didMoveRef.current = false;
+              }}
+              onLoad={() => setLoadedPhotoId(currentPhoto.id)}
+            />
+            {!isCurrentPhotoLoaded && (
+              <div
+                className="absolute inset-0 z-30 flex items-center justify-center p-4 text-white/90 pointer-events-none"
+                aria-live="polite"
+                aria-label="Loading image"
+              >
+                <Loader2 className="h-6 w-6 animate-spin drop-shadow-lg sm:h-8 sm:w-8" />
+              </div>
+            )}
+          </>
         )}
       </div>
 
