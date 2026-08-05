@@ -2,7 +2,7 @@
 
 import type React from "react"
 
-import { useState } from "react"
+import { useState, useEffect, useRef } from "react"
 import Link from "next/link"
 import { useRouter } from "next/navigation"
 import { Share2, Trash2, Globe } from "lucide-react"
@@ -23,9 +23,10 @@ interface GalleryGridProps {
   userRole?: string | null
   currentUserId?: string | null
   onGalleryDeleted?: () => void
+  onGalleryVisible?: (galleryIds: string[]) => void
 }
 
-export default function GalleryGrid({ galleries, userRole, currentUserId, onGalleryDeleted }: GalleryGridProps) {
+export default function GalleryGrid({ galleries, userRole, currentUserId, onGalleryDeleted, onGalleryVisible }: GalleryGridProps) {
   const [shareModal, setShareModal] = useState<{ isOpen: boolean; galleryId: string; galleryName: string }>({
     isOpen: false,
     galleryId: "",
@@ -37,7 +38,34 @@ export default function GalleryGrid({ galleries, userRole, currentUserId, onGall
   })
   const [deletingGalleryId, setDeletingGalleryId] = useState<string | null>(null)
   const [error, setError] = useState<{ isOpen: boolean; message: string }>({ isOpen: false, message: '' })
+  const gridRef = useRef<HTMLDivElement>(null)
   const router = useRouter()
+
+  useEffect(() => {
+    const grid = gridRef.current
+    if (!grid || !onGalleryVisible) return
+
+    const observer = new IntersectionObserver(
+      (entries) => {
+        const visibleGalleryIds = entries
+          .filter((entry) => entry.isIntersecting)
+          .map((entry) => entry.target.getAttribute("data-gallery-id"))
+          .filter((id): id is string => Boolean(id))
+          .filter((id) => galleries.some((gallery) => gallery.id === id && gallery.photoCount === undefined))
+
+        if (visibleGalleryIds.length > 0) {
+          onGalleryVisible(visibleGalleryIds)
+          entries.forEach((entry) => {
+            if (entry.isIntersecting) observer.unobserve(entry.target)
+          })
+        }
+      },
+      { rootMargin: "300px 0px" },
+    )
+
+    grid.querySelectorAll("[data-gallery-id]").forEach((tile) => observer.observe(tile))
+    return () => observer.disconnect()
+  }, [galleries, onGalleryVisible])
 
   const handleShare = (e: React.MouseEvent, galleryId: string, galleryName: string) => {
     e.preventDefault()
@@ -90,9 +118,9 @@ export default function GalleryGrid({ galleries, userRole, currentUserId, onGall
 
   return (
     <>
-      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-6">
+      <div ref={gridRef} className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-6">
         {galleries.map((gallery) => (
-          <Link key={gallery.id} href={`/galleries/${gallery.id}`}>
+          <Link key={gallery.id} href={`/galleries/${gallery.id}`} data-gallery-id={gallery.id}>
             <Card className="overflow-hidden hover:border-foreground/20 transition-colors duration-200 cursor-pointer border-border bg-card group h-full">
               <div className="relative w-full h-56 overflow-hidden bg-gradient-to-br from-blue-50 via-teal-50 to-blue-50">
                 {gallery.coverImage ? (
@@ -141,7 +169,11 @@ export default function GalleryGrid({ galleries, userRole, currentUserId, onGall
                 </div>
                 <div className="space-y-1">
                   <p className="text-sm text-muted-foreground">
-                    {gallery.photoCount === 1 ? "1 media" : `${gallery.photoCount || 0} media`}
+                    {gallery.photoCount === undefined
+                      ? "..."
+                      : gallery.photoCount === 1
+                        ? "1 media"
+                        : `${gallery.photoCount} media`}
                   </p>
                   <div className="flex items-center gap-2 flex-wrap">
                     {gallery.event_date && (

@@ -51,12 +51,7 @@ AS $$
     g.updated_at,
     g.deleted_at,
     g.cover_photo_id,
-    (
-      SELECT COUNT(*)
-      FROM api.photos p
-      WHERE p.gallery_id = g.id
-        AND p.is_deleted = false
-    ) AS photo_count,
+    NULL::BIGINT AS photo_count,
     cover.cover_photo
   FROM api.galleries g
   LEFT JOIN LATERAL (

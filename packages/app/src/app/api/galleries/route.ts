@@ -21,7 +21,7 @@ export async function GET() {
 
     const galleriesWithDetails = (summaries || []).map((gallery: any) => ({
       ...gallery,
-      photoCount: Number(gallery.photo_count || 0),
+      photoCount: gallery.photo_count == null ? undefined : Number(gallery.photo_count),
       coverPhoto: gallery.cover_photo || null,
     }));
 
