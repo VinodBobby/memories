@@ -98,7 +98,7 @@ export default function GalleryView({ gallery, photos: initialPhotos, userId, in
         }
       })
     }
-  }, [])
+  }, [userId])
 
   useEffect(() => {
     if (!reprocessJob?.statusUrl || reprocessJob.status === "completed" || reprocessJob.status === "failed") {

@@ -1,7 +1,8 @@
 import { createBrowserClient } from '@supabase/ssr';
-import type { SupabaseClient } from '@supabase/supabase-js';
 
-let browserClient: SupabaseClient | null = null;
+type BrowserClient = ReturnType<typeof createBrowserClient>;
+
+let browserClient: BrowserClient | null = null;
 
 const databaseSchema =
   process.env.NEXT_PUBLIC_DATABASE_SCHEMA || 'api';
@@ -96,7 +97,7 @@ export function createAuthClient() {
     return browserClient;
   }
 
-  browserClient = createBrowserClient(url, key, {
+  const client = createBrowserClient(url, key, {
     ...supabaseDbOptions,
     cookies: {
       get: getCookie,
@@ -105,5 +106,6 @@ export function createAuthClient() {
     },
   });
 
-  return browserClient;
+  browserClient = client;
+  return client;
 }
