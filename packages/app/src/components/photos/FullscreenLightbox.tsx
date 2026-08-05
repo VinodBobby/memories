@@ -1,7 +1,7 @@
 'use client';
 
 import { useState, useEffect, useRef, useCallback } from 'react';
-import { X, ChevronLeft, ChevronRight, Download, Loader2, Pause, Play } from 'lucide-react';
+import { X, ChevronLeft, ChevronRight, Download, ImageOff, Loader2, Pause, Play } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 
 interface Photo {
@@ -51,6 +51,7 @@ const MIN_ZOOM = 1;
 const DOUBLE_TAP_ZOOM = 2;
 const MAX_ZOOM = 4;
 const DOUBLE_TAP_DELAY_MS = 300;
+const IMAGE_LOAD_TIMEOUT_MS = 12_000;
 
 function clamp(value: number, min: number, max: number): number {
   return Math.min(Math.max(value, min), max);
@@ -164,7 +165,7 @@ export default function FullscreenLightbox({
   const [isAutoplay, setIsAutoplay] = useState(autoplay);
   const [isFullscreenMode, setIsFullscreenMode] = useState(false);
   const [isVideoLoading, setIsVideoLoading] = useState(false);
-  const [loadedPhotoId, setLoadedPhotoId] = useState<string | null>(null);
+  const [imageLoadState, setImageLoadState] = useState<'loading' | 'loaded' | 'error'>('loading');
   const [zoom, setZoom] = useState<ZoomState>({ scale: MIN_ZOOM, x: 0, y: 0 });
   const [isGestureActive, setIsGestureActive] = useState(false);
   const zoomRef = useRef<ZoomState>({ scale: MIN_ZOOM, x: 0, y: 0 });
@@ -175,7 +176,8 @@ export default function FullscreenLightbox({
 
   const currentPhoto = photos[currentIndex];
   const downloadSrc = currentPhoto?.isVideo ? currentPhoto.videoSrc : currentPhoto?.src;
-  const isCurrentPhotoLoaded = currentPhoto?.id === loadedPhotoId;
+  const isCurrentPhotoLoaded = imageLoadState === 'loaded';
+  const isCurrentPhotoFailed = imageLoadState === 'error';
 
   const updateZoom = useCallback((next: ZoomState) => {
     const clamped = clampZoomState(next);
@@ -251,24 +253,51 @@ export default function FullscreenLightbox({
 
   // Autoplay effect - skip videos during slideshow (they play on their own)
   useEffect(() => {
-    if (!isAutoplay || photos.length === 0 || !isCurrentPhotoLoaded) return;
+    if (!isAutoplay || photos.length === 0) return;
     if (currentPhoto?.isVideo) return;
+
+    if (isCurrentPhotoFailed) {
+      const timeout = setTimeout(() => {
+        handleNext();
+      }, 500);
+
+      return () => clearTimeout(timeout);
+    }
+
+    if (!isCurrentPhotoLoaded) return;
 
     const interval = setInterval(() => {
       handleNext();
     }, 3000);
 
     return () => clearInterval(interval);
-  }, [handleNext, isAutoplay, isCurrentPhotoLoaded, photos.length, currentPhoto?.isVideo]);
+  }, [
+    handleNext,
+    isAutoplay,
+    isCurrentPhotoFailed,
+    isCurrentPhotoLoaded,
+    photos.length,
+    currentPhoto?.isVideo,
+  ]);
 
   useEffect(() => {
-    setLoadedPhotoId(null);
+    setImageLoadState('loading');
     resetZoom();
     setIsGestureActive(false);
     gestureRef.current = null;
     lastTapRef.current = null;
     didPinchRef.current = false;
-  }, [currentPhoto?.id, resetZoom]);
+  }, [currentPhoto?.id, currentPhoto?.src, resetZoom]);
+
+  useEffect(() => {
+    if (!currentPhoto || currentPhoto.isVideo) return;
+
+    const timeout = setTimeout(() => {
+      setImageLoadState('error');
+    }, IMAGE_LOAD_TIMEOUT_MS);
+
+    return () => clearTimeout(timeout);
+  }, [currentPhoto?.id, currentPhoto?.src, currentPhoto?.isVideo]);
 
   // Keyboard navigation
   useEffect(() => {
@@ -552,15 +581,24 @@ export default function FullscreenLightbox({
                 didPinchRef.current = false;
                 didMoveRef.current = false;
               }}
-              onLoad={() => setLoadedPhotoId(currentPhoto.id)}
+              onLoad={() => setImageLoadState('loaded')}
+              onError={() => setImageLoadState('error')}
             />
-            {!isCurrentPhotoLoaded && (
+            {!isCurrentPhotoLoaded && !isCurrentPhotoFailed && (
               <div
                 className="absolute inset-0 z-30 flex items-center justify-center p-4 text-white/90 pointer-events-none"
                 aria-live="polite"
                 aria-label="Loading image"
               >
                 <Loader2 className="h-6 w-6 animate-spin drop-shadow-lg sm:h-8 sm:w-8" />
+              </div>
+            )}
+            {isCurrentPhotoFailed && (
+              <div
+                className="absolute inset-0 z-30 flex items-center justify-center text-white/90"
+                aria-label="Image failed to load"
+              >
+                <ImageOff className="h-10 w-10 drop-shadow-lg sm:h-12 sm:w-12" />
               </div>
             )}
           </>
