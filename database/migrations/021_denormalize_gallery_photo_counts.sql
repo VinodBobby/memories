@@ -20,12 +20,12 @@ FROM (
       WHERE p.id IS NOT NULL
         AND NOT (
           p.mime_type LIKE 'video/%'
-          OR p.metadata->>'media_type' = 'video'
+          OR COALESCE(p.metadata->>'media_type', '') = 'video'
         )
     ) AS image_count,
     COUNT(p.id) FILTER (
       WHERE p.mime_type LIKE 'video/%'
-        OR p.metadata->>'media_type' = 'video'
+          OR COALESCE(p.metadata->>'media_type', '') = 'video'
     ) AS video_count
   FROM api.galleries g2
   LEFT JOIN api.photos p
@@ -48,8 +48,8 @@ DECLARE
 BEGIN
   IF TG_OP = 'DELETE' THEN
     SELECT COUNT(*),
-           COUNT(*) FILTER (WHERE NOT (mime_type LIKE 'video/%' OR metadata->>'media_type' = 'video')),
-           COUNT(*) FILTER (WHERE mime_type LIKE 'video/%' OR metadata->>'media_type' = 'video')
+           COUNT(*) FILTER (WHERE NOT (mime_type LIKE 'video/%' OR COALESCE(metadata->>'media_type', '') = 'video')),
+           COUNT(*) FILTER (WHERE mime_type LIKE 'video/%' OR COALESCE(metadata->>'media_type', '') = 'video')
     INTO total_count, images_count, videos_count
     FROM api.photos
     WHERE gallery_id = OLD.gallery_id
@@ -60,8 +60,8 @@ BEGIN
     WHERE id = OLD.gallery_id;
   ELSIF TG_OP = 'UPDATE' AND OLD.gallery_id IS DISTINCT FROM NEW.gallery_id THEN
     SELECT COUNT(*),
-           COUNT(*) FILTER (WHERE NOT (mime_type LIKE 'video/%' OR metadata->>'media_type' = 'video')),
-           COUNT(*) FILTER (WHERE mime_type LIKE 'video/%' OR metadata->>'media_type' = 'video')
+           COUNT(*) FILTER (WHERE NOT (mime_type LIKE 'video/%' OR COALESCE(metadata->>'media_type', '') = 'video')),
+           COUNT(*) FILTER (WHERE mime_type LIKE 'video/%' OR COALESCE(metadata->>'media_type', '') = 'video')
     INTO total_count, images_count, videos_count
     FROM api.photos
     WHERE gallery_id = OLD.gallery_id
@@ -74,8 +74,8 @@ BEGIN
 
   IF TG_OP <> 'DELETE' THEN
     SELECT COUNT(*),
-           COUNT(*) FILTER (WHERE NOT (mime_type LIKE 'video/%' OR metadata->>'media_type' = 'video')),
-           COUNT(*) FILTER (WHERE mime_type LIKE 'video/%' OR metadata->>'media_type' = 'video')
+           COUNT(*) FILTER (WHERE NOT (mime_type LIKE 'video/%' OR COALESCE(metadata->>'media_type', '') = 'video')),
+           COUNT(*) FILTER (WHERE mime_type LIKE 'video/%' OR COALESCE(metadata->>'media_type', '') = 'video')
     INTO total_count, images_count, videos_count
     FROM api.photos
     WHERE gallery_id = NEW.gallery_id

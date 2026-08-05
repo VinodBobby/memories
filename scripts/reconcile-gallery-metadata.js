@@ -104,6 +104,10 @@ async function fetchAll(client, table, select, orderColumn) {
   return rows;
 }
 
+function isVideoPhoto(photo) {
+  return photo.mime_type?.startsWith('video/') || photo.metadata?.media_type === 'video';
+}
+
 function summarizeGalleries(galleries, photos) {
   const photosByGallery = new Map();
 
@@ -119,9 +123,7 @@ function summarizeGalleries(galleries, photos) {
 
   for (const gallery of galleries) {
     const galleryPhotos = photosByGallery.get(gallery.id) || [];
-    const liveImagePhotos = galleryPhotos.filter((photo) => {
-      return !photo.mime_type?.startsWith('video/') && photo.metadata?.media_type !== 'video';
-    });
+    const liveImagePhotos = galleryPhotos.filter((photo) => !isVideoPhoto(photo));
 
     const currentCover = liveImagePhotos.find((photo) => photo.id === gallery.cover_photo_id) || null;
     const expectedCoverId = currentCover
