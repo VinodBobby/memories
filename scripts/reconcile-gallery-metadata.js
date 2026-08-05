@@ -67,10 +67,10 @@ function parseArgs(argv) {
 function printHelp() {
   console.log(`Usage: node scripts/reconcile-gallery-metadata.js [--apply] [--json]
 
-Recomputes gallery cover_photo_id from live photos and reports media counts.
+Recomputes gallery cover_photo_id and denormalized media counts from live photos.
 
 Options:
-  --apply   Persist cover_photo_id fixes to the galleries table
+  --apply   Persist cover_photo_id and media count fixes to the galleries table
   --json    Output the final summary as JSON
   --help    Show this help text
 `);
@@ -120,7 +120,7 @@ function summarizeGalleries(galleries, photos) {
   for (const gallery of galleries) {
     const galleryPhotos = photosByGallery.get(gallery.id) || [];
     const liveImagePhotos = galleryPhotos.filter((photo) => {
-      return !photo.mime_type || !photo.mime_type.startsWith('video/');
+      return !photo.mime_type?.startsWith('video/') && photo.metadata?.media_type !== 'video';
     });
 
     const currentCover = liveImagePhotos.find((photo) => photo.id === gallery.cover_photo_id) || null;
@@ -128,8 +128,9 @@ function summarizeGalleries(galleries, photos) {
       ? currentCover.id
       : liveImagePhotos[0]?.id || null;
 
-    const mediaCount = galleryPhotos.length;
     const imageCount = liveImagePhotos.length;
+    const mediaCount = galleryPhotos.length;
+    const videoCount = mediaCount - imageCount;
 
     if (mediaCount === 0) {
       zeroMedia.push({
@@ -138,7 +139,12 @@ function summarizeGalleries(galleries, photos) {
       });
     }
 
-    if (gallery.cover_photo_id !== expectedCoverId) {
+    if (
+      gallery.cover_photo_id !== expectedCoverId ||
+      Number(gallery.photo_count || 0) !== mediaCount ||
+      Number(gallery.image_count || 0) !== imageCount ||
+      Number(gallery.video_count || 0) !== videoCount
+    ) {
       updates.push({
         galleryId: gallery.id,
         name: gallery.name,
@@ -146,6 +152,7 @@ function summarizeGalleries(galleries, photos) {
         expectedCoverPhotoId: expectedCoverId,
         mediaCount,
         imageCount,
+        videoCount,
       });
     }
   }
@@ -159,7 +166,12 @@ async function applyUpdates(client, updates) {
   for (const update of updates) {
     const { error } = await client
       .from('galleries')
-      .update({ cover_photo_id: update.expectedCoverPhotoId })
+      .update({
+        cover_photo_id: update.expectedCoverPhotoId,
+        photo_count: update.mediaCount,
+        image_count: update.imageCount,
+        video_count: update.videoCount,
+      })
       .eq('id', update.galleryId);
 
     if (error) {
@@ -187,7 +199,7 @@ async function main() {
   const galleries = await fetchAll(
     client,
     'galleries',
-    'id, name, cover_photo_id, is_deleted, created_at',
+    'id, name, cover_photo_id, photo_count, image_count, video_count, is_deleted, created_at',
     'created_at'
   );
   const liveGalleries = galleries.filter((gallery) => !gallery.is_deleted);
@@ -195,7 +207,7 @@ async function main() {
   const photos = await fetchAll(
     client,
     'photos',
-    'id, gallery_id, mime_type, is_deleted, created_at',
+    'id, gallery_id, mime_type, metadata, is_deleted, created_at',
     'created_at'
   );
   const livePhotos = photos.filter((photo) => !photo.is_deleted);
@@ -230,7 +242,7 @@ async function main() {
     console.log('\nCover changes:');
     for (const update of updates) {
       console.log(
-        `- ${update.name}: ${update.previousCoverPhotoId || 'null'} -> ${update.expectedCoverPhotoId || 'null'} (${update.mediaCount} media, ${update.imageCount} images)`
+        `- ${update.name}: ${update.previousCoverPhotoId || 'null'} -> ${update.expectedCoverPhotoId || 'null'} (${update.imageCount} images, ${update.videoCount} videos)`
       );
     }
   }

@@ -2,10 +2,10 @@
 
 import type React from "react"
 
-import { useState, useEffect, useRef } from "react"
+import { useState } from "react"
 import Link from "next/link"
 import { useRouter } from "next/navigation"
-import { Share2, Trash2, Globe } from "lucide-react"
+import { Share2, Trash2, Globe, ImageIcon, Film } from "lucide-react"
 import { Card, CardContent } from "@/components/ui/card"
 import { Button } from "@/components/ui/button"
 import ShareGalleryModal from "@/components/galleries/ShareGalleryModal"
@@ -16,6 +16,8 @@ import type { Gallery } from "@memories/shared"
 interface GalleryWithCover extends Gallery {
   coverImage?: string
   photoCount?: number
+  imageCount?: number
+  videoCount?: number
 }
 
 interface GalleryGridProps {
@@ -23,10 +25,9 @@ interface GalleryGridProps {
   userRole?: string | null
   currentUserId?: string | null
   onGalleryDeleted?: () => void
-  onGalleryVisible?: (galleryIds: string[]) => void
 }
 
-export default function GalleryGrid({ galleries, userRole, currentUserId, onGalleryDeleted, onGalleryVisible }: GalleryGridProps) {
+export default function GalleryGrid({ galleries, userRole, currentUserId, onGalleryDeleted }: GalleryGridProps) {
   const [shareModal, setShareModal] = useState<{ isOpen: boolean; galleryId: string; galleryName: string }>({
     isOpen: false,
     galleryId: "",
@@ -38,34 +39,7 @@ export default function GalleryGrid({ galleries, userRole, currentUserId, onGall
   })
   const [deletingGalleryId, setDeletingGalleryId] = useState<string | null>(null)
   const [error, setError] = useState<{ isOpen: boolean; message: string }>({ isOpen: false, message: '' })
-  const gridRef = useRef<HTMLDivElement>(null)
   const router = useRouter()
-
-  useEffect(() => {
-    const grid = gridRef.current
-    if (!grid || !onGalleryVisible) return
-
-    const observer = new IntersectionObserver(
-      (entries) => {
-        const visibleGalleryIds = entries
-          .filter((entry) => entry.isIntersecting)
-          .map((entry) => entry.target.getAttribute("data-gallery-id"))
-          .filter((id): id is string => Boolean(id))
-          .filter((id) => galleries.some((gallery) => gallery.id === id && gallery.photoCount === undefined))
-
-        if (visibleGalleryIds.length > 0) {
-          onGalleryVisible(visibleGalleryIds)
-          entries.forEach((entry) => {
-            if (entry.isIntersecting) observer.unobserve(entry.target)
-          })
-        }
-      },
-      { rootMargin: "300px 0px" },
-    )
-
-    grid.querySelectorAll("[data-gallery-id]").forEach((tile) => observer.observe(tile))
-    return () => observer.disconnect()
-  }, [galleries, onGalleryVisible])
 
   const handleShare = (e: React.MouseEvent, galleryId: string, galleryName: string) => {
     e.preventDefault()
@@ -118,9 +92,9 @@ export default function GalleryGrid({ galleries, userRole, currentUserId, onGall
 
   return (
     <>
-      <div ref={gridRef} className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-6">
+      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-6">
         {galleries.map((gallery) => (
-          <Link key={gallery.id} href={`/galleries/${gallery.id}`} data-gallery-id={gallery.id}>
+          <Link key={gallery.id} href={`/galleries/${gallery.id}`}>
             <Card className="overflow-hidden hover:border-foreground/20 transition-colors duration-200 cursor-pointer border-border bg-card group h-full">
               <div className="relative w-full h-56 overflow-hidden bg-gradient-to-br from-blue-50 via-teal-50 to-blue-50">
                 {gallery.coverImage ? (
@@ -168,13 +142,18 @@ export default function GalleryGrid({ galleries, userRole, currentUserId, onGall
                   </div>
                 </div>
                 <div className="space-y-1">
-                  <p className="text-sm text-muted-foreground">
-                    {gallery.photoCount === undefined
-                      ? "..."
-                      : gallery.photoCount === 1
-                        ? "1 media"
-                        : `${gallery.photoCount} media`}
-                  </p>
+                  <div className="flex items-center gap-3 text-sm text-muted-foreground">
+                    <span className="inline-flex items-center gap-1" title="Images">
+                      <ImageIcon className="w-4 h-4" aria-hidden="true" />
+                      {gallery.imageCount ?? gallery.photoCount ?? 0}
+                    </span>
+                    {(gallery.videoCount ?? 0) > 0 && (
+                      <span className="inline-flex items-center gap-1" title="Videos">
+                        <Film className="w-4 h-4" aria-hidden="true" />
+                        {gallery.videoCount}
+                      </span>
+                    )}
+                  </div>
                   <div className="flex items-center gap-2 flex-wrap">
                     {gallery.event_date && (
                       <p className="text-xs text-muted-foreground">

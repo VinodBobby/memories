@@ -1,6 +1,6 @@
 "use client"
 
-import { useState, useEffect, useCallback, useRef } from "react"
+import { useState, useEffect } from "react"
 import { Plus } from "lucide-react"
 import { Button } from "@/components/ui/button"
 import { Card, CardContent } from "@/components/ui/card"
@@ -14,6 +14,8 @@ import type { Gallery } from "@memories/shared"
 interface GalleryWithCover extends Gallery {
   coverImage?: string
   photoCount?: number
+  imageCount?: number
+  videoCount?: number
 }
 
 export default function GalleriesPage() {
@@ -22,8 +24,6 @@ export default function GalleriesPage() {
   const [loading, setLoading] = useState(true)
   const [userRole, setUserRole] = useState<string | null>(null)
   const [currentUserId, setCurrentUserId] = useState<string | null>(null)
-  const pendingCountIds = useRef(new Set<string>())
-  const countTimer = useRef<number | null>(null)
   const auth = useAuth()
   const router = useRouter()
 
@@ -62,7 +62,7 @@ export default function GalleriesPage() {
         const imageServiceUrl = process.env.NEXT_PUBLIC_IMAGE_SERVICE_URL || "http://localhost:8081"
         const cdnUrl = process.env.NEXT_PUBLIC_CDN_URL
 
-        // Process galleries - cover photos are included; counts load lazily per visible tile.
+        // Process galleries - photo counts are maintained in the database summary.
         const galleriesWithDetails = galleriesData.galleries.map((gallery: any) => {
           const coverPhoto = gallery.coverPhoto
           let coverImage: string | undefined
@@ -84,7 +84,9 @@ export default function GalleriesPage() {
           return {
             ...gallery,
             coverImage,
-            photoCount: gallery.photoCount == null ? undefined : Number(gallery.photoCount),
+            photoCount: Number(gallery.photoCount || 0),
+            imageCount: gallery.imageCount == null ? undefined : Number(gallery.imageCount),
+            videoCount: gallery.videoCount == null ? undefined : Number(gallery.videoCount),
           }
         })
 
@@ -103,44 +105,6 @@ export default function GalleriesPage() {
       fetchGalleries()
     }, 500)
   }
-
-  const requestGalleryCounts = useCallback((galleryIds: string[]) => {
-    galleryIds.forEach((galleryId) => pendingCountIds.current.add(galleryId))
-
-    if (countTimer.current !== null) return
-
-    countTimer.current = window.setTimeout(async () => {
-      countTimer.current = null
-      const ids = Array.from(pendingCountIds.current).slice(0, 100)
-      ids.forEach((id) => pendingCountIds.current.delete(id))
-      if (ids.length === 0) return
-
-      try {
-        const response = await fetch(`/api/galleries/counts?ids=${encodeURIComponent(ids.join(","))}`)
-        if (!response.ok) return
-
-        const data = await response.json()
-        const counts = data.counts as Record<string, number>
-        setGalleries((currentGalleries) => currentGalleries.map((gallery) => (
-          counts[gallery.id] === undefined
-            ? gallery
-            : { ...gallery, photoCount: counts[gallery.id] }
-        )))
-
-        if (pendingCountIds.current.size > 0) {
-          requestGalleryCounts([])
-        }
-      } catch {
-        // Counts are non-critical; the loading indicator can remain visible.
-      }
-    }, 50)
-  }, [])
-
-  useEffect(() => () => {
-    if (countTimer.current !== null) {
-      window.clearTimeout(countTimer.current)
-    }
-  }, [])
 
   return (
     <div className="min-h-screen bg-background">
@@ -169,7 +133,6 @@ export default function GalleriesPage() {
             userRole={userRole} 
             currentUserId={currentUserId}
             onGalleryDeleted={fetchGalleries}
-            onGalleryVisible={requestGalleryCounts}
           />
         ) : (
           <Card className="border border-border bg-card">
