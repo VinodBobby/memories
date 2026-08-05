@@ -290,14 +290,14 @@ export default function FullscreenLightbox({
   }, [currentPhoto?.id, currentPhoto?.src, resetZoom]);
 
   useEffect(() => {
-    if (!currentPhoto || currentPhoto.isVideo) return;
+    if (!currentPhoto || currentPhoto.isVideo || imageLoadState !== 'loading') return;
 
     const timeout = setTimeout(() => {
       setImageLoadState('error');
     }, IMAGE_LOAD_TIMEOUT_MS);
 
     return () => clearTimeout(timeout);
-  }, [currentPhoto?.id, currentPhoto?.src, currentPhoto?.isVideo]);
+  }, [currentPhoto?.id, currentPhoto?.src, currentPhoto?.isVideo, imageLoadState]);
 
   // Keyboard navigation
   useEffect(() => {
