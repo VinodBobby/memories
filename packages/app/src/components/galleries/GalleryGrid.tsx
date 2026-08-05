@@ -93,14 +93,16 @@ export default function GalleryGrid({ galleries, userRole, currentUserId, onGall
   return (
     <>
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-6">
-        {galleries.map((gallery) => (
-          <Link key={gallery.id} href={`/galleries/${gallery.id}`}>
+        {galleries.map((gallery, index) => (
+          <Link key={gallery.id} href={`/galleries/${gallery.id}`} prefetch={false}>
             <Card className="overflow-hidden hover:border-foreground/20 transition-colors duration-200 cursor-pointer border-border bg-card group h-full">
               <div className="relative w-full h-56 overflow-hidden bg-gradient-to-br from-blue-50 via-teal-50 to-blue-50">
                 {gallery.coverImage ? (
                   <img
                     src={gallery.coverImage || "/placeholder.svg"}
                     alt={gallery.name}
+                    loading={index < 6 ? "eager" : "lazy"}
+                    decoding="async"
                     className="w-full h-full object-cover group-hover:brightness-90 transition-all duration-200"
                   />
                 ) : (

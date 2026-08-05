@@ -22,6 +22,7 @@ import {
   DropdownMenuSeparator,
 } from "@/components/ui/dropdown-menu"
 import { getLocalStorageWithExpiry } from "@/lib/utils"
+import { getUserRole } from "@/lib/auth/role-client"
 
 interface GalleryViewProps {
   gallery: Gallery
@@ -91,16 +92,11 @@ export default function GalleryView({ gallery, photos: initialPhotos, userId, in
     setUserRole(role)
 
     if (userId) {
-      fetch("/api/users/roles")
-        .then((res) => res.json())
-        .then((data) => {
-          if (data.role) {
-            setUserRole(data.role)
-          }
-        })
-        .catch(() => {
-          // Silently fail
-        })
+      getUserRole().then((nextRole) => {
+        if (nextRole) {
+          setUserRole(nextRole)
+        }
+      })
     }
   }, [])
 

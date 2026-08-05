@@ -3,6 +3,7 @@
 import { useEffect, useState } from 'react';
 import type { UserRole } from '@memories/shared';
 import ErrorDialog from '@/components/common/ErrorDialog';
+import { clearUserRoleCache } from '@/lib/auth/role-client';
 
 interface User {
   id: string;
@@ -60,6 +61,8 @@ export default function UserManagement() {
         const error = await response.json();
         throw new Error(error.error || 'Failed to update role');
       }
+
+      clearUserRoleCache();
 
       // Refresh users list
       await fetchUsers();
@@ -162,4 +165,3 @@ export default function UserManagement() {
     </div>
   );
 }
-

@@ -7,8 +7,6 @@ import { Card, CardContent } from "@/components/ui/card"
 import GalleryGrid from "@/components/galleries/GalleryGrid"
 import CreateGalleryModal from "@/components/galleries/CreateGalleryModal"
 import HeaderWithProfile from "@/components/layout/HeaderWithProfile"
-import { useAuth } from "@/hooks/useAuth"
-import { useRouter } from "next/navigation"
 import type { Gallery } from "@memories/shared"
 
 interface GalleryWithCover extends Gallery {
@@ -24,41 +22,19 @@ export default function GalleriesPage() {
   const [loading, setLoading] = useState(true)
   const [userRole, setUserRole] = useState<string | null>(null)
   const [currentUserId, setCurrentUserId] = useState<string | null>(null)
-  const auth = useAuth()
-  const router = useRouter()
 
   useEffect(() => {
     fetchGalleries()
-
-    auth.auth.getUser().then(({ data: { user } }) => {
-      if (user) {
-        setCurrentUserId(user.id)
-      }
-    })
-
-    fetch("/api/users/roles")
-      .then((res) => res.json())
-      .then((data) => {
-        if (data.role) {
-          setUserRole(data.role)
-        }
-      })
-      .catch(() => {
-        // Silently fail
-      })
   }, [])
 
   const fetchGalleries = async () => {
     try {
       setLoading(true)
-      const {
-        data: { user },
-      } = await auth.auth.getUser()
-      if (!user) return
-
       const galleriesResponse = await fetch("/api/galleries")
       if (galleriesResponse.ok) {
         const galleriesData = await galleriesResponse.json()
+        setCurrentUserId(galleriesData.currentUserId || null)
+        setUserRole(galleriesData.userRole || null)
         const imageServiceUrl = process.env.NEXT_PUBLIC_IMAGE_SERVICE_URL || "http://localhost:8081"
         const cdnUrl = process.env.NEXT_PUBLIC_CDN_URL
 

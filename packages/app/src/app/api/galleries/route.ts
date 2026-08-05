@@ -12,11 +12,21 @@ export async function GET() {
       return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
     }
 
-    const { data: summaries, error } = await auth.rpc('list_gallery_summaries');
+    const [summariesResult, roleResult] = await Promise.all([
+      auth.rpc('list_gallery_summaries'),
+      auth.from('users').select('role').eq('id', user.id).single(),
+    ]);
+
+    const { data: summaries, error } = summariesResult;
+    const { data: roleData, error: roleError } = roleResult;
 
     if (error) {
       console.error('[Galleries API] Summary query error:', error);
       return NextResponse.json({ error: error.message }, { status: 500 });
+    }
+
+    if (roleError) {
+      console.error('[Galleries API] Role query error:', roleError);
     }
 
     const galleriesWithDetails = (summaries || []).map((gallery: any) => ({
@@ -28,7 +38,11 @@ export async function GET() {
     }));
 
     // The gallery list should reflect fresh media counts/covers immediately.
-    const response = NextResponse.json({ galleries: galleriesWithDetails || [] });
+    const response = NextResponse.json({
+      galleries: galleriesWithDetails || [],
+      currentUserId: user.id,
+      userRole: roleData?.role || 'user',
+    });
     response.headers.set('Cache-Control', 'no-store');
     
     return response;

@@ -15,7 +15,7 @@ export async function GET(request: NextRequest) {
       return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
     }
 
-    const role = await getUserRole(user.id);
+    const role = await getUserRole(user.id, auth);
     
     // Cache the response for 5 minutes to reduce function invocations
     return NextResponse.json(
@@ -47,7 +47,7 @@ export async function PUT(request: NextRequest) {
     }
 
     // Verify admin
-    const userIsAdmin = await isAdmin(user.id);
+    const userIsAdmin = await isAdmin(user.id, auth);
     if (!userIsAdmin) {
       return NextResponse.json(
         { error: 'Forbidden: Admin access required' },
@@ -72,7 +72,7 @@ export async function PUT(request: NextRequest) {
       );
     }
 
-    const result = await updateUserRole(userId, role as UserRole, user.id);
+    const result = await updateUserRole(userId, role as UserRole, user.id, auth);
 
     if (!result.success) {
       return NextResponse.json(
@@ -89,6 +89,5 @@ export async function PUT(request: NextRequest) {
     );
   }
 }
-
 
 

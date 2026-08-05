@@ -28,7 +28,7 @@ export async function createAuthServer() {
 
   const cookieStore = await cookies();
 
-  const client = createAuthServerClient(databaseUrl, databaseAnonKey, {
+  return createAuthServerClient(databaseUrl, databaseAnonKey, {
     ...supabaseDbOptions,
     cookies: {
       get(name: string) {
@@ -58,14 +58,4 @@ export async function createAuthServer() {
       },
     },
   });
-
-  // Try getUser() instead of getSession() - it's more reliable
-  try {
-    await client.auth.getUser();
-  } catch {
-    // Ignore errors - user might not be authenticated
-  }
-
-  return client;
 }
-
