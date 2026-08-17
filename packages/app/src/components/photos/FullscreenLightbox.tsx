@@ -52,6 +52,17 @@ const DOUBLE_TAP_ZOOM = 2;
 const MAX_ZOOM = 4;
 const DOUBLE_TAP_DELAY_MS = 300;
 const IMAGE_LOAD_TIMEOUT_MS = 12_000;
+const IMAGE_TRANSITION_DURATION_MS = 320;
+const AUTOPLAY_FAILURE_DELAY_MS = 700;
+
+type ImageTransition = {
+  fromIndex: number;
+  toIndex: number;
+  direction: 'next' | 'previous';
+  fromFailure: boolean;
+  retryCount: number;
+  phase: 'loading' | 'animating' | 'error';
+};
 
 function clamp(value: number, min: number, max: number): number {
   return Math.min(Math.max(value, min), max);
@@ -148,6 +159,11 @@ function getDownloadUrl(photoId: string): string {
   return `/api/media/download?${params.toString()}`;
 }
 
+function getInitialPhotoIndex(photos: Photo[], photoId: string): number {
+  const index = photos.findIndex((photo) => photo.id === photoId);
+  return index >= 0 ? index : 0;
+}
+
 export default function FullscreenLightbox({
   photos,
   initialPhotoId,
@@ -158,14 +174,15 @@ export default function FullscreenLightbox({
 }: FullscreenLightboxProps) {
   const containerRef = useRef<HTMLDivElement>(null);
   const isIntentionallyClosingRef = useRef(false);
-  const [currentIndex, setCurrentIndex] = useState(() => {
-    const index = photos.findIndex((p) => p.id === initialPhotoId);
-    return index >= 0 ? index : 0;
-  });
+  const [currentIndex, setCurrentIndex] = useState(() => getInitialPhotoIndex(photos, initialPhotoId));
+  const [displayedIndex, setDisplayedIndex] = useState(() => getInitialPhotoIndex(photos, initialPhotoId));
   const [isAutoplay, setIsAutoplay] = useState(autoplay);
   const [isFullscreenMode, setIsFullscreenMode] = useState(false);
   const [isVideoLoading, setIsVideoLoading] = useState(false);
   const [imageLoadState, setImageLoadState] = useState<'loading' | 'loaded' | 'error'>('loading');
+  const [imageRetryCount, setImageRetryCount] = useState(0);
+  const [imageTransition, setImageTransition] = useState<ImageTransition | null>(null);
+  const [prefersReducedMotion, setPrefersReducedMotion] = useState(false);
   const [zoom, setZoom] = useState<ZoomState>({ scale: MIN_ZOOM, x: 0, y: 0 });
   const [isGestureActive, setIsGestureActive] = useState(false);
   const zoomRef = useRef<ZoomState>({ scale: MIN_ZOOM, x: 0, y: 0 });
@@ -175,9 +192,10 @@ export default function FullscreenLightbox({
   const didMoveRef = useRef(false);
 
   const currentPhoto = photos[currentIndex];
+  const displayedPhoto = photos[displayedIndex];
   const downloadSrc = currentPhoto?.isVideo ? currentPhoto.videoSrc : currentPhoto?.src;
-  const isCurrentPhotoLoaded = imageLoadState === 'loaded';
-  const isCurrentPhotoFailed = imageLoadState === 'error';
+  const isCurrentPhotoLoaded = !imageTransition && imageLoadState === 'loaded';
+  const isCurrentPhotoFailed = (!imageTransition && imageLoadState === 'error') || imageTransition?.phase === 'error';
 
   const updateZoom = useCallback((next: ZoomState) => {
     const clamped = clampZoomState(next);
@@ -243,13 +261,54 @@ export default function FullscreenLightbox({
     };
   }, [onClose]);
 
+  useEffect(() => {
+    const mediaQuery = window.matchMedia('(prefers-reduced-motion: reduce)');
+    const updateMotionPreference = () => setPrefersReducedMotion(mediaQuery.matches);
+
+    updateMotionPreference();
+    mediaQuery.addEventListener('change', updateMotionPreference);
+    return () => mediaQuery.removeEventListener('change', updateMotionPreference);
+  }, []);
+
+  const navigate = useCallback((direction: 'next' | 'previous') => {
+    if (photos.length <= 1) return;
+
+    const offset = direction === 'next' ? 1 : -1;
+    const targetIndex = (currentIndex + offset + photos.length) % photos.length;
+    const targetPhoto = photos[targetIndex];
+
+    setCurrentIndex(targetIndex);
+    setImageRetryCount(0);
+    resetZoom();
+    setIsGestureActive(false);
+    gestureRef.current = null;
+    lastTapRef.current = null;
+    didPinchRef.current = false;
+
+    if (!displayedPhoto || displayedPhoto.isVideo || targetPhoto?.isVideo) {
+      setImageTransition(null);
+      setDisplayedIndex(targetIndex);
+      setImageLoadState(targetPhoto?.isVideo ? 'loaded' : 'loading');
+      return;
+    }
+
+    setImageTransition({
+      fromIndex: displayedIndex,
+      toIndex: targetIndex,
+      direction,
+      fromFailure: imageTransition?.phase === 'error' || imageLoadState === 'error',
+      retryCount: 0,
+      phase: 'loading',
+    });
+  }, [currentIndex, displayedIndex, displayedPhoto, imageLoadState, imageTransition, photos, resetZoom]);
+
   const handleNext = useCallback(() => {
-    setCurrentIndex((prev) => (prev + 1) % photos.length);
-  }, [photos.length]);
+    navigate('next');
+  }, [navigate]);
 
   const handlePrevious = useCallback(() => {
-    setCurrentIndex((prev) => (prev - 1 + photos.length) % photos.length);
-  }, [photos.length]);
+    navigate('previous');
+  }, [navigate]);
 
   // Autoplay effect - skip videos during slideshow (they play on their own)
   useEffect(() => {
@@ -259,7 +318,7 @@ export default function FullscreenLightbox({
     if (isCurrentPhotoFailed) {
       const timeout = setTimeout(() => {
         handleNext();
-      }, 500);
+      }, AUTOPLAY_FAILURE_DELAY_MS);
 
       return () => clearTimeout(timeout);
     }
@@ -281,23 +340,48 @@ export default function FullscreenLightbox({
   ]);
 
   useEffect(() => {
-    setImageLoadState('loading');
-    resetZoom();
-    setIsGestureActive(false);
-    gestureRef.current = null;
-    lastTapRef.current = null;
-    didPinchRef.current = false;
-  }, [currentPhoto?.id, currentPhoto?.src, resetZoom]);
-
-  useEffect(() => {
-    if (!currentPhoto || currentPhoto.isVideo || imageLoadState !== 'loading') return;
+    if (!displayedPhoto || displayedPhoto.isVideo || imageLoadState !== 'loading' || imageTransition) return;
 
     const timeout = setTimeout(() => {
+      if (!isAutoplay && imageRetryCount < 1) {
+        setImageRetryCount(1);
+        setImageLoadState('loading');
+        return;
+      }
       setImageLoadState('error');
     }, IMAGE_LOAD_TIMEOUT_MS);
 
     return () => clearTimeout(timeout);
-  }, [currentPhoto?.id, currentPhoto?.src, currentPhoto?.isVideo, imageLoadState]);
+  }, [displayedPhoto?.id, displayedPhoto?.src, displayedPhoto?.isVideo, imageLoadState, imageRetryCount, imageTransition, isAutoplay]);
+
+  useEffect(() => {
+    if (!imageTransition || imageTransition.phase !== 'loading') return;
+
+    const timeout = setTimeout(() => {
+      setImageTransition((transition) => {
+        if (transition?.toIndex !== imageTransition.toIndex) return transition;
+        if (!isAutoplay && transition.retryCount < 1) {
+          return { ...transition, retryCount: transition.retryCount + 1, phase: 'loading' };
+        }
+        return { ...transition, phase: 'error' };
+      });
+    }, IMAGE_LOAD_TIMEOUT_MS);
+
+    return () => clearTimeout(timeout);
+  }, [imageTransition, isAutoplay]);
+
+  useEffect(() => {
+    if (!imageTransition || imageTransition.phase !== 'animating') return;
+
+    const timeout = setTimeout(() => {
+      setDisplayedIndex(imageTransition.toIndex);
+      setImageTransition(null);
+      setImageLoadState('loaded');
+      setImageRetryCount(0);
+    }, prefersReducedMotion ? 0 : IMAGE_TRANSITION_DURATION_MS);
+
+    return () => clearTimeout(timeout);
+  }, [imageTransition, prefersReducedMotion]);
 
   // Keyboard navigation
   useEffect(() => {
@@ -479,6 +563,12 @@ export default function FullscreenLightbox({
     onAutoplayToggle?.(newAutoplay);
   };
 
+  const transitionFromPhoto = imageTransition ? photos[imageTransition.fromIndex] : null;
+  const transitionToPhoto = imageTransition ? photos[imageTransition.toIndex] : null;
+  const transitionOffset = imageTransition?.direction === 'next' ? '100%' : '-100%';
+  const outgoingOffset = imageTransition?.direction === 'next' ? '-100%' : '100%';
+  const isLeavingTransition = imageTransition?.phase === 'animating' || imageTransition?.phase === 'error';
+
   return (
     <div
       ref={containerRef}
@@ -522,11 +612,11 @@ export default function FullscreenLightbox({
       <div
         className="absolute inset-0 flex items-center justify-center w-full h-full overflow-hidden"
       >
-        {currentPhoto.isVideo && currentPhoto.videoSrc ? (
+        {displayedPhoto?.isVideo && displayedPhoto.videoSrc ? (
           <>
             <video
-              key={currentPhoto.id}
-              src={currentPhoto.videoSrc}
+              key={displayedPhoto.id}
+              src={displayedPhoto.videoSrc}
               controls
               autoPlay
               className="object-contain"
@@ -554,12 +644,121 @@ export default function FullscreenLightbox({
               </div>
             )}
           </>
-        ) : (
+        ) : imageTransition && transitionFromPhoto && transitionToPhoto ? (
+          <>
+            {imageTransition.fromFailure ? (
+              <div
+                className="absolute flex h-full w-full items-center justify-center bg-black transition-transform duration-300 ease-out motion-reduce:transition-none"
+                style={{
+                  transform: isLeavingTransition ? `translate3d(${outgoingOffset}, 0, 0)` : 'translate3d(0, 0, 0)',
+                  transition: prefersReducedMotion ? 'none' : 'transform 320ms ease-out',
+                }}
+                aria-label="Previous image failed to load"
+              >
+                <ImageOff className="h-10 w-10 text-white/90 drop-shadow-lg sm:h-12 sm:w-12" />
+              </div>
+            ) : (
+              <img
+                src={transitionFromPhoto.src || '/placeholder.svg'}
+                alt={transitionFromPhoto.name}
+                className={`absolute object-contain transition-transform duration-300 ease-out motion-reduce:transition-none ${
+                  isLeavingTransition ? 'pointer-events-none' : ''
+                }`}
+                style={{
+                  width: '100vw',
+                  height: '100vh',
+                  objectFit: 'contain',
+                  touchAction: 'none',
+                  transform: isLeavingTransition
+                    ? `translate3d(${outgoingOffset}, 0, 0)`
+                    : `translate3d(${zoom.x}px, ${zoom.y}px, 0) scale(${zoom.scale})`,
+                  transformOrigin: 'center center',
+                  transition: isGestureActive
+                    ? 'none'
+                    : prefersReducedMotion
+                      ? 'none'
+                      : isLeavingTransition
+                        ? 'transform 320ms ease-out'
+                        : 'transform 180ms ease-out',
+                  cursor: zoom.scale > MIN_ZOOM ? 'grab' : 'zoom-in',
+                }}
+                draggable={false}
+                onTouchStart={handleImageTouchStart}
+                onTouchMove={handleImageTouchMove}
+                onTouchEnd={handleImageTouchEnd}
+                onTouchCancel={() => {
+                  gestureRef.current = null;
+                  setIsGestureActive(false);
+                  didPinchRef.current = false;
+                  didMoveRef.current = false;
+                }}
+              />
+            )}
+            <img
+              key={`${transitionToPhoto.id}-incoming-${imageTransition.retryCount}`}
+              src={transitionToPhoto.src || '/placeholder.svg'}
+              alt={transitionToPhoto.name}
+              className="absolute object-contain transition-transform duration-300 ease-out motion-reduce:transition-none pointer-events-none"
+              style={{
+                width: '100vw',
+                height: '100vh',
+                objectFit: 'contain',
+                transform: imageTransition.phase === 'animating'
+                  ? 'translate3d(0, 0, 0)'
+                  : `translate3d(${transitionOffset}, 0, 0)`,
+                opacity: imageTransition.phase === 'error' ? 0 : 1,
+                transition: prefersReducedMotion ? 'none' : 'transform 320ms ease-out, opacity 160ms ease',
+              }}
+              draggable={false}
+              onLoad={() => {
+                setImageTransition((transition) => (
+                  transition?.toIndex === imageTransition.toIndex
+                    ? { ...transition, phase: 'animating' }
+                    : transition
+                ));
+              }}
+              onError={() => {
+                setImageTransition((transition) => {
+                  if (transition?.toIndex !== imageTransition.toIndex) return transition;
+                  if (!isAutoplay && transition.retryCount < 1) {
+                    return { ...transition, retryCount: transition.retryCount + 1, phase: 'loading' };
+                  }
+                  return { ...transition, phase: 'error' };
+                });
+              }}
+            />
+            {imageTransition.phase === 'loading' && (
+              <div
+                className="absolute inset-0 z-30 flex items-center justify-center bg-black/10 text-white/90 pointer-events-none"
+                aria-live="polite"
+                aria-label="Loading next image"
+              >
+                <Loader2 className="h-7 w-7 animate-spin drop-shadow-lg sm:h-8 sm:w-8" />
+              </div>
+            )}
+            <div
+              className="absolute inset-0 z-30 flex items-center justify-center bg-black text-white/90 pointer-events-none transition-transform motion-reduce:transition-none"
+              style={{
+                transform: imageTransition.phase === 'error'
+                  ? 'translate3d(0, 0, 0)'
+                  : `translate3d(${transitionOffset}, 0, 0)`,
+                opacity: imageTransition.phase === 'error' ? 1 : 0,
+                transition: prefersReducedMotion
+                  ? 'none'
+                  : 'transform 320ms ease-out, opacity 160ms ease',
+              }}
+              aria-hidden={imageTransition.phase !== 'error'}
+              aria-label="Next image failed to load"
+            >
+              <ImageOff className="h-10 w-10 drop-shadow-lg sm:h-12 sm:w-12" />
+            </div>
+          </>
+        ) : displayedPhoto ? (
           <>
             <img
-              key={currentPhoto.id}
-              src={currentPhoto.src || '/placeholder.svg'}
-              alt={currentPhoto.name}
+              key={`${displayedPhoto.id}-${imageRetryCount}`}
+              src={displayedPhoto.src || '/placeholder.svg'}
+              alt={displayedPhoto.name}
               className={`object-contain ${isCurrentPhotoLoaded ? 'opacity-100' : 'opacity-0'}`}
               style={{
                 width: '100vw',
@@ -568,7 +767,9 @@ export default function FullscreenLightbox({
                 touchAction: 'none',
                 transform: `translate3d(${zoom.x}px, ${zoom.y}px, 0) scale(${zoom.scale})`,
                 transformOrigin: 'center center',
-                transition: isGestureActive ? 'none' : 'transform 180ms ease-out, opacity 300ms ease',
+                transition: isGestureActive || prefersReducedMotion
+                  ? 'none'
+                  : 'transform 180ms ease-out, opacity 300ms ease',
                 cursor: zoom.scale > MIN_ZOOM ? 'grab' : 'zoom-in',
               }}
               draggable={false}
@@ -582,7 +783,14 @@ export default function FullscreenLightbox({
                 didMoveRef.current = false;
               }}
               onLoad={() => setImageLoadState('loaded')}
-              onError={() => setImageLoadState('error')}
+              onError={() => {
+                if (!isAutoplay && imageRetryCount < 1) {
+                  setImageRetryCount(1);
+                  setImageLoadState('loading');
+                  return;
+                }
+                setImageLoadState('error');
+              }}
             />
             {!isCurrentPhotoLoaded && !isCurrentPhotoFailed && (
               <div
