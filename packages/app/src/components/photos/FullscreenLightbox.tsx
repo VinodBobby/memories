@@ -52,7 +52,8 @@ const DOUBLE_TAP_ZOOM = 2;
 const MAX_ZOOM = 4;
 const DOUBLE_TAP_DELAY_MS = 300;
 const IMAGE_LOAD_TIMEOUT_MS = 12_000;
-const IMAGE_TRANSITION_DURATION_MS = 320;
+const IMAGE_TRANSITION_DURATION_MS = 450;
+const IMAGE_TRANSITION_EASING = 'cubic-bezier(0.22, 1, 0.36, 1)';
 const AUTOPLAY_FAILURE_DELAY_MS = 700;
 
 type ImageTransition = {
@@ -651,7 +652,9 @@ export default function FullscreenLightbox({
                 className="absolute flex h-full w-full items-center justify-center bg-black transition-transform duration-300 ease-out motion-reduce:transition-none"
                 style={{
                   transform: isLeavingTransition ? `translate3d(${outgoingOffset}, 0, 0)` : 'translate3d(0, 0, 0)',
-                  transition: prefersReducedMotion ? 'none' : 'transform 320ms ease-out',
+                  transition: prefersReducedMotion
+                    ? 'none'
+                    : `transform ${IMAGE_TRANSITION_DURATION_MS}ms ${IMAGE_TRANSITION_EASING}`,
                 }}
                 aria-label="Previous image failed to load"
               >
@@ -678,7 +681,7 @@ export default function FullscreenLightbox({
                     : prefersReducedMotion
                       ? 'none'
                       : isLeavingTransition
-                        ? 'transform 320ms ease-out'
+                        ? `transform ${IMAGE_TRANSITION_DURATION_MS}ms ${IMAGE_TRANSITION_EASING}`
                         : 'transform 180ms ease-out',
                   cursor: zoom.scale > MIN_ZOOM ? 'grab' : 'zoom-in',
                 }}
@@ -707,7 +710,9 @@ export default function FullscreenLightbox({
                   ? 'translate3d(0, 0, 0)'
                   : `translate3d(${transitionOffset}, 0, 0)`,
                 opacity: imageTransition.phase === 'error' ? 0 : 1,
-                transition: prefersReducedMotion ? 'none' : 'transform 320ms ease-out, opacity 160ms ease',
+                transition: prefersReducedMotion
+                  ? 'none'
+                  : `transform ${IMAGE_TRANSITION_DURATION_MS}ms ${IMAGE_TRANSITION_EASING}, opacity 200ms ease-out`,
               }}
               draggable={false}
               onLoad={() => {
@@ -745,7 +750,7 @@ export default function FullscreenLightbox({
                 opacity: imageTransition.phase === 'error' ? 1 : 0,
                 transition: prefersReducedMotion
                   ? 'none'
-                  : 'transform 320ms ease-out, opacity 160ms ease',
+                  : `transform ${IMAGE_TRANSITION_DURATION_MS}ms ${IMAGE_TRANSITION_EASING}, opacity 200ms ease-out`,
               }}
               aria-hidden={imageTransition.phase !== 'error'}
               aria-label="Next image failed to load"
