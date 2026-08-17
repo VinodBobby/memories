@@ -31,6 +31,11 @@ type ZoomState = {
 
 type GestureState =
   | {
+      type: 'swipe';
+      startTouchX: number;
+      startTouchY: number;
+    }
+  | {
       type: 'pan';
       startTouchX: number;
       startTouchY: number;
@@ -51,6 +56,8 @@ const MIN_ZOOM = 1;
 const DOUBLE_TAP_ZOOM = 2;
 const MAX_ZOOM = 4;
 const DOUBLE_TAP_DELAY_MS = 300;
+const SWIPE_TRIGGER_DISTANCE_PX = 48;
+const TOUCH_MOVE_TOLERANCE_PX = 8;
 const IMAGE_LOAD_TIMEOUT_MS = 12_000;
 const IMAGE_TRANSITION_DURATION_MS = 1500;
 const IMAGE_TRANSITION_EASING = 'cubic-bezier(0.22, 1, 0.36, 1)';
@@ -164,6 +171,10 @@ function getDownloadUrl(photoId: string): string {
 function getInitialPhotoIndex(photos: Photo[], photoId: string): number {
   const index = photos.findIndex((photo) => photo.id === photoId);
   return index >= 0 ? index : 0;
+}
+
+function isInteractiveTouchTarget(target: EventTarget | null): boolean {
+  return target instanceof Element && Boolean(target.closest('button, a, video'));
 }
 
 export default function FullscreenLightbox({
@@ -313,6 +324,12 @@ export default function FullscreenLightbox({
     navigate('previous');
   }, [navigate]);
 
+  const pauseAutoplayForManualNavigation = useCallback(() => {
+    if (!isAutoplay) return;
+    setIsAutoplay(false);
+    onAutoplayToggle?.(false);
+  }, [isAutoplay, onAutoplayToggle]);
+
   // Autoplay effect - skip videos during slideshow (they play on their own)
   useEffect(() => {
     if (!isAutoplay || photos.length === 0) return;
@@ -456,8 +473,22 @@ export default function FullscreenLightbox({
     });
   };
 
-  const handleImageTouchStart = (event: React.TouchEvent<HTMLImageElement>) => {
-    if (currentPhoto.isVideo) return;
+  const resetTouchGesture = (resetPinch = true) => {
+    gestureRef.current = null;
+    setIsGestureActive(false);
+    if (resetPinch) {
+      didPinchRef.current = false;
+    }
+    didMoveRef.current = false;
+  };
+
+  const handleImageTouchStart = (event: React.TouchEvent<HTMLElement>) => {
+    if (
+      isInteractiveTouchTarget(event.target) ||
+      currentPhoto.isVideo ||
+      imageTransition ||
+      imageLoadState === 'loading'
+    ) return;
 
     if (event.touches.length === 2) {
       event.preventDefault();
@@ -478,7 +509,7 @@ export default function FullscreenLightbox({
       return;
     }
 
-    if (event.touches.length === 1 && zoomRef.current.scale > MIN_ZOOM) {
+    if (event.touches.length === 1 && zoomRef.current.scale > MIN_ZOOM && imageLoadState === 'loaded') {
       event.preventDefault();
       setIsGestureActive(true);
       didMoveRef.current = false;
@@ -491,17 +522,29 @@ export default function FullscreenLightbox({
         startX: current.x,
         startY: current.y,
       };
+      return;
+    }
+
+    if (event.touches.length === 1) {
+      const touch = event.touches[0];
+      gestureRef.current = {
+        type: 'swipe',
+        startTouchX: touch.clientX,
+        startTouchY: touch.clientY,
+      };
+      didMoveRef.current = false;
     }
   };
 
-  const handleImageTouchMove = (event: React.TouchEvent<HTMLImageElement>) => {
+  const handleImageTouchMove = (event: React.TouchEvent<HTMLElement>) => {
+    if (isInteractiveTouchTarget(event.target)) return;
+
     const gesture = gestureRef.current;
     if (!gesture) return;
 
-    event.preventDefault();
-    didMoveRef.current = true;
-
     if (gesture.type === 'pinch' && event.touches.length === 2) {
+      event.preventDefault();
+      didMoveRef.current = true;
       const midpoint = getTouchMidpoint(event.touches);
       const nextScale = clamp(
         gesture.startScale * (getTouchDistance(event.touches) / gesture.startDistance),
@@ -522,25 +565,69 @@ export default function FullscreenLightbox({
     }
 
     if (gesture.type === 'pan' && event.touches.length === 1) {
+      event.preventDefault();
+      didMoveRef.current = true;
       const touch = event.touches[0];
       updateZoom({
         scale: zoomRef.current.scale,
         x: gesture.startX + touch.clientX - gesture.startTouchX,
         y: gesture.startY + touch.clientY - gesture.startTouchY,
       });
+      return;
+    }
+
+    if (gesture.type === 'swipe' && event.touches.length === 1) {
+      const touch = event.touches[0];
+      const deltaX = touch.clientX - gesture.startTouchX;
+      const deltaY = touch.clientY - gesture.startTouchY;
+      if (Math.hypot(deltaX, deltaY) > TOUCH_MOVE_TOLERANCE_PX) {
+        didMoveRef.current = true;
+      }
+      if (Math.abs(deltaX) > Math.abs(deltaY)) {
+        event.preventDefault();
+      }
     }
   };
 
-  const handleImageTouchEnd = (event: React.TouchEvent<HTMLImageElement>) => {
-    gestureRef.current = null;
-    setIsGestureActive(false);
+  const handleImageTouchEnd = (event: React.TouchEvent<HTMLElement>) => {
+    const isInteractiveTarget = isInteractiveTouchTarget(event.target);
     const didMove = didMoveRef.current;
-    didMoveRef.current = false;
+    const didPinch = didPinchRef.current;
+    const gesture = gestureRef.current;
+    resetTouchGesture(!didPinch || event.touches.length === 0);
 
-    if (didPinchRef.current) {
-      if (event.touches.length === 0) {
-        didPinchRef.current = false;
+    if (isInteractiveTarget || currentPhoto.isVideo || imageTransition) {
+      lastTapRef.current = null;
+      return;
+    }
+
+    if (didPinch) return;
+
+    if (gesture?.type === 'swipe') {
+      if (event.changedTouches.length !== 1 || event.touches.length > 0) return;
+
+      const touch = event.changedTouches[0];
+      const deltaX = touch.clientX - gesture.startTouchX;
+      const deltaY = touch.clientY - gesture.startTouchY;
+      const isHorizontalSwipe =
+        Math.abs(deltaX) >= SWIPE_TRIGGER_DISTANCE_PX &&
+        Math.abs(deltaX) > Math.abs(deltaY) * 1.2;
+
+      if (isHorizontalSwipe) {
+        pauseAutoplayForManualNavigation();
+        if (deltaX < 0) {
+          handleNext();
+        } else {
+          handlePrevious();
+        }
+        return;
       }
+
+      if (didMove) return;
+    }
+
+    if (imageLoadState !== 'loaded') {
+      lastTapRef.current = null;
       return;
     }
 
@@ -628,6 +715,11 @@ export default function FullscreenLightbox({
       {/* Main media */}
       <div
         className="absolute inset-0 flex items-center justify-center w-full h-full overflow-hidden"
+        onTouchStart={handleImageTouchStart}
+        onTouchMove={handleImageTouchMove}
+        onTouchEnd={handleImageTouchEnd}
+        onTouchCancel={() => resetTouchGesture()}
+        style={{ touchAction: displayedPhoto?.isVideo ? 'auto' : 'none' }}
       >
         {displayedPhoto?.isVideo && displayedPhoto.videoSrc ? (
           <>
@@ -687,7 +779,6 @@ export default function FullscreenLightbox({
                   width: '100vw',
                   height: '100vh',
                   objectFit: 'contain',
-                  touchAction: 'none',
                   transform: isLeavingTransition
                     ? `translate3d(${outgoingOffset}, 0, 0)`
                     : `translate3d(${zoom.x}px, ${zoom.y}px, 0) scale(${zoom.scale})`,
@@ -702,15 +793,6 @@ export default function FullscreenLightbox({
                   cursor: zoom.scale > MIN_ZOOM ? 'grab' : 'zoom-in',
                 }}
                 draggable={false}
-                onTouchStart={handleImageTouchStart}
-                onTouchMove={handleImageTouchMove}
-                onTouchEnd={handleImageTouchEnd}
-                onTouchCancel={() => {
-                  gestureRef.current = null;
-                  setIsGestureActive(false);
-                  didPinchRef.current = false;
-                  didMoveRef.current = false;
-                }}
               />
             )}
             <img
@@ -793,7 +875,6 @@ export default function FullscreenLightbox({
                 width: '100vw',
                 height: '100vh',
                 objectFit: 'contain',
-                touchAction: 'none',
                 transform: `translate3d(${zoom.x}px, ${zoom.y}px, 0) scale(${zoom.scale})`,
                 transformOrigin: 'center center',
                 transition: isGestureActive || prefersReducedMotion
@@ -802,15 +883,6 @@ export default function FullscreenLightbox({
                 cursor: zoom.scale > MIN_ZOOM ? 'grab' : 'zoom-in',
               }}
               draggable={false}
-              onTouchStart={handleImageTouchStart}
-              onTouchMove={handleImageTouchMove}
-              onTouchEnd={handleImageTouchEnd}
-              onTouchCancel={() => {
-                gestureRef.current = null;
-                setIsGestureActive(false);
-                didPinchRef.current = false;
-                didMoveRef.current = false;
-              }}
               onLoad={() => setImageLoadState('loaded')}
               onError={() => {
                 if (!isAutoplay && imageRetryCount < 1) {
