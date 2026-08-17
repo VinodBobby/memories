@@ -61,6 +61,7 @@ type ImageTransition = {
   toIndex: number;
   direction: 'next' | 'previous';
   fromFailure: boolean;
+  isEntering: boolean;
   retryCount: number;
   phase: 'loading' | 'animating' | 'error';
 };
@@ -298,6 +299,7 @@ export default function FullscreenLightbox({
       toIndex: targetIndex,
       direction,
       fromFailure: imageTransition?.phase === 'error' || imageLoadState === 'error',
+      isEntering: true,
       retryCount: 0,
       phase: 'loading',
     });
@@ -341,6 +343,20 @@ export default function FullscreenLightbox({
   ]);
 
   useEffect(() => {
+    if (!imageTransition?.isEntering) return;
+
+    const frame = requestAnimationFrame(() => {
+      setImageTransition((transition) => (
+        transition?.toIndex === imageTransition.toIndex
+          ? { ...transition, isEntering: false }
+          : transition
+      ));
+    });
+
+    return () => cancelAnimationFrame(frame);
+  }, [imageTransition]);
+
+  useEffect(() => {
     if (!displayedPhoto || displayedPhoto.isVideo || imageLoadState !== 'loading' || imageTransition) return;
 
     const timeout = setTimeout(() => {
@@ -362,9 +378,9 @@ export default function FullscreenLightbox({
       setImageTransition((transition) => {
         if (transition?.toIndex !== imageTransition.toIndex) return transition;
         if (!isAutoplay && transition.retryCount < 1) {
-          return { ...transition, retryCount: transition.retryCount + 1, phase: 'loading' };
+          return { ...transition, isEntering: false, retryCount: transition.retryCount + 1, phase: 'loading' };
         }
-        return { ...transition, phase: 'error' };
+        return { ...transition, isEntering: false, phase: 'error' };
       });
     }, IMAGE_LOAD_TIMEOUT_MS);
 
@@ -568,7 +584,7 @@ export default function FullscreenLightbox({
   const transitionToPhoto = imageTransition ? photos[imageTransition.toIndex] : null;
   const transitionOffset = imageTransition?.direction === 'next' ? '100%' : '-100%';
   const outgoingOffset = imageTransition?.direction === 'next' ? '-100%' : '100%';
-  const isLeavingTransition = imageTransition?.phase === 'animating' || imageTransition?.phase === 'error';
+  const isLeavingTransition = imageTransition ? !imageTransition.isEntering : false;
 
   return (
     <div
@@ -706,10 +722,10 @@ export default function FullscreenLightbox({
                 width: '100vw',
                 height: '100vh',
                 objectFit: 'contain',
-                transform: imageTransition.phase === 'animating'
-                  ? 'translate3d(0, 0, 0)'
-                  : `translate3d(${transitionOffset}, 0, 0)`,
-                opacity: imageTransition.phase === 'error' ? 0 : 1,
+                transform: imageTransition.isEntering
+                  ? `translate3d(${transitionOffset}, 0, 0)`
+                  : 'translate3d(0, 0, 0)',
+                opacity: imageTransition.phase === 'animating' ? 1 : 0,
                 transition: prefersReducedMotion
                   ? 'none'
                   : `transform ${IMAGE_TRANSITION_DURATION_MS}ms ${IMAGE_TRANSITION_EASING}, opacity 200ms ease-out`,
@@ -718,7 +734,7 @@ export default function FullscreenLightbox({
               onLoad={() => {
                 setImageTransition((transition) => (
                   transition?.toIndex === imageTransition.toIndex
-                    ? { ...transition, phase: 'animating' }
+                    ? { ...transition, isEntering: false, phase: 'animating' }
                     : transition
                 ));
               }}
@@ -726,27 +742,35 @@ export default function FullscreenLightbox({
                 setImageTransition((transition) => {
                   if (transition?.toIndex !== imageTransition.toIndex) return transition;
                   if (!isAutoplay && transition.retryCount < 1) {
-                    return { ...transition, retryCount: transition.retryCount + 1, phase: 'loading' };
+                    return { ...transition, isEntering: false, retryCount: transition.retryCount + 1, phase: 'loading' };
                   }
-                  return { ...transition, phase: 'error' };
+                  return { ...transition, isEntering: false, phase: 'error' };
                 });
               }}
             />
-            {imageTransition.phase === 'loading' && (
-              <div
-                className="absolute inset-0 z-30 flex items-center justify-center bg-black/10 text-white/90 pointer-events-none"
-                aria-live="polite"
-                aria-label="Loading next image"
-              >
-                <Loader2 className="h-7 w-7 animate-spin drop-shadow-lg sm:h-8 sm:w-8" />
-              </div>
-            )}
             <div
               className="absolute inset-0 z-30 flex items-center justify-center bg-black text-white/90 pointer-events-none transition-transform motion-reduce:transition-none"
               style={{
-                transform: imageTransition.phase === 'error'
-                  ? 'translate3d(0, 0, 0)'
-                  : `translate3d(${transitionOffset}, 0, 0)`,
+                transform: imageTransition.isEntering
+                  ? `translate3d(${transitionOffset}, 0, 0)`
+                  : 'translate3d(0, 0, 0)',
+                opacity: imageTransition.phase === 'loading' ? 1 : 0,
+                transition: prefersReducedMotion
+                  ? 'none'
+                  : `transform ${IMAGE_TRANSITION_DURATION_MS}ms ${IMAGE_TRANSITION_EASING}, opacity 200ms ease-out`,
+              }}
+              aria-live="polite"
+              aria-hidden={imageTransition.phase !== 'loading'}
+              aria-label="Loading next image"
+            >
+              <Loader2 className="h-7 w-7 animate-spin drop-shadow-lg sm:h-8 sm:w-8" />
+            </div>
+            <div
+              className="absolute inset-0 z-30 flex items-center justify-center bg-black text-white/90 pointer-events-none transition-transform motion-reduce:transition-none"
+              style={{
+                transform: imageTransition.isEntering
+                  ? `translate3d(${transitionOffset}, 0, 0)`
+                  : 'translate3d(0, 0, 0)',
                 opacity: imageTransition.phase === 'error' ? 1 : 0,
                 transition: prefersReducedMotion
                   ? 'none'
