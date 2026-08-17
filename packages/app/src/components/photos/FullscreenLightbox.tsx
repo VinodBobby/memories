@@ -810,7 +810,7 @@ export default function FullscreenLightbox({
               </div>
             )}
           </>
-        )}
+        ) : null}
       </div>
 
       {currentPhoto.isVideo ? (
