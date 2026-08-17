@@ -473,6 +473,35 @@ export default function FullscreenLightbox({
     });
   };
 
+  const canZoomImage = () => (
+    !currentPhoto.isVideo &&
+    !imageTransition &&
+    imageLoadState === 'loaded'
+  );
+
+  const handleImageDoubleClick = (event: React.MouseEvent<HTMLElement>) => {
+    if (isInteractiveTouchTarget(event.target) || !canZoomImage()) return;
+
+    event.preventDefault();
+    if (zoomRef.current.scale > MIN_ZOOM) {
+      resetZoom();
+    } else {
+      zoomToPoint(event.clientX, event.clientY, DOUBLE_TAP_ZOOM);
+    }
+  };
+
+  const handleImageWheel = (event: React.WheelEvent<HTMLElement>) => {
+    if (isInteractiveTouchTarget(event.target) || !canZoomImage() || event.deltaY === 0) return;
+
+    event.preventDefault();
+    const zoomFactor = event.deltaY < 0 ? 1.15 : 1 / 1.15;
+    zoomToPoint(
+      event.clientX,
+      event.clientY,
+      clamp(zoomRef.current.scale * zoomFactor, MIN_ZOOM, MAX_ZOOM)
+    );
+  };
+
   const resetTouchGesture = (resetPinch = true) => {
     gestureRef.current = null;
     setIsGestureActive(false);
@@ -719,6 +748,8 @@ export default function FullscreenLightbox({
         onTouchMove={handleImageTouchMove}
         onTouchEnd={handleImageTouchEnd}
         onTouchCancel={() => resetTouchGesture()}
+        onDoubleClick={handleImageDoubleClick}
+        onWheel={handleImageWheel}
         style={{ touchAction: displayedPhoto?.isVideo ? 'auto' : 'none' }}
       >
         {displayedPhoto?.isVideo && displayedPhoto.videoSrc ? (
