@@ -207,6 +207,7 @@ export default function FullscreenLightbox({
   const [isAutoplay, setIsAutoplay] = useState(autoplay);
   const [isFullscreenMode, setIsFullscreenMode] = useState(false);
   const [isVideoLoading, setIsVideoLoading] = useState(false);
+  const [isVideoPlaying, setIsVideoPlaying] = useState(false);
   const [imageLoadState, setImageLoadState] = useState<'loading' | 'loaded' | 'error'>('loading');
   const [imageRetryCount, setImageRetryCount] = useState(0);
   const [imageTransition, setImageTransition] = useState<ImageTransition | null>(null);
@@ -259,6 +260,10 @@ export default function FullscreenLightbox({
       video.removeEventListener('canplay', attemptPlayback);
     };
   }, [displayedPhoto, playVideo]);
+
+  useEffect(() => {
+    setIsVideoPlaying(false);
+  }, [displayedPhoto?.id]);
 
   const updateZoom = useCallback((next: ZoomState) => {
     const clamped = clampZoomState(next);
@@ -401,14 +406,15 @@ export default function FullscreenLightbox({
       retryCount: 0,
       phase: 'loading',
     });
+    setImageLoadState('loading');
   }, [currentIndex, displayedIndex, displayedPhoto, imageLoadState, imageTransition, photos, resetZoom]);
 
-  const handleNext = useCallback((animate = false) => {
+  const handleNext = useCallback((animate = true) => {
     navigate('next', animate);
   }, [navigate]);
 
-  const handlePrevious = useCallback(() => {
-    navigate('previous');
+  const handlePrevious = useCallback((animate = true) => {
+    navigate('previous', animate);
   }, [navigate]);
 
   const pauseAutoplayForManualNavigation = useCallback(() => {
@@ -562,6 +568,7 @@ export default function FullscreenLightbox({
   };
 
   const handleVideoEnded = () => {
+    setIsVideoPlaying(false);
     if (!isAutoplay || photos.length === 0) {
       return;
     }
@@ -684,9 +691,9 @@ export default function FullscreenLightbox({
 
     pauseAutoplayForManualNavigation();
     if (deltaX < 0) {
-      handleNext();
+      handleNext(true);
     } else {
-      handlePrevious();
+      handlePrevious(true);
     }
   };
 
@@ -841,9 +848,9 @@ export default function FullscreenLightbox({
       if (isHorizontalSwipe) {
         pauseAutoplayForManualNavigation();
         if (deltaX < 0) {
-          handleNext();
+          handleNext(true);
         } else {
-          handlePrevious();
+          handlePrevious(true);
         }
         return;
       }
@@ -980,7 +987,11 @@ export default function FullscreenLightbox({
                 setIsVideoLoading(false);
                 playVideo(event.currentTarget);
               }}
-              onPlaying={() => setIsVideoLoading(false)}
+              onPlaying={() => {
+                setIsVideoLoading(false);
+                setIsVideoPlaying(true);
+              }}
+              onPause={() => setIsVideoPlaying(false)}
               onEnded={handleVideoEnded}
               onError={() => setIsVideoLoading(false)}
             />
@@ -1173,33 +1184,37 @@ export default function FullscreenLightbox({
             </Button>
           </div>
 
-          <Button
-            size="icon"
-            variant="outline"
-            onClick={(e) => {
-              e.preventDefault();
-              e.stopPropagation();
-              handlePrevious();
-            }}
-            className="absolute left-4 top-1/2 z-40 h-11 w-11 -translate-y-1/2 border-white/40 bg-black/70 text-white shadow-lg hover:bg-black/90 hover:text-white"
-            aria-label="Previous media"
-          >
-            <ChevronLeft className="w-5 h-5" />
-          </Button>
+          {!isVideoPlaying && (
+            <>
+              <Button
+                size="icon"
+                variant="outline"
+                onClick={(e) => {
+                  e.preventDefault();
+                  e.stopPropagation();
+                  handlePrevious();
+                }}
+                className="absolute left-4 top-1/2 z-40 h-11 w-11 -translate-y-1/2 border-white/40 bg-black/70 text-white shadow-lg hover:bg-black/90 hover:text-white"
+                aria-label="Previous media"
+              >
+                <ChevronLeft className="w-5 h-5" />
+              </Button>
 
-          <Button
-            size="icon"
-            variant="outline"
-            onClick={(e) => {
-              e.preventDefault();
-              e.stopPropagation();
-              handleNext();
-            }}
-            className="absolute right-4 top-1/2 z-40 h-11 w-11 -translate-y-1/2 border-white/40 bg-black/70 text-white shadow-lg hover:bg-black/90 hover:text-white"
-            aria-label="Next media"
-          >
-            <ChevronRight className="w-5 h-5" />
-          </Button>
+              <Button
+                size="icon"
+                variant="outline"
+                onClick={(e) => {
+                  e.preventDefault();
+                  e.stopPropagation();
+                  handleNext();
+                }}
+                className="absolute right-4 top-1/2 z-40 h-11 w-11 -translate-y-1/2 border-white/40 bg-black/70 text-white shadow-lg hover:bg-black/90 hover:text-white"
+                aria-label="Next media"
+              >
+                <ChevronRight className="w-5 h-5" />
+              </Button>
+            </>
+          )}
         </>
       ) : (
         <div className="absolute bottom-0 left-0 right-0 z-40 flex w-full flex-col items-center gap-4 bg-gradient-to-t from-black/80 via-black/60 to-transparent pb-6 pt-12">
