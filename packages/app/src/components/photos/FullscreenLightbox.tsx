@@ -52,6 +52,20 @@ type GestureState =
       startY: number;
     };
 
+type MouseGesture =
+  | {
+      type: 'swipe';
+      startX: number;
+      startY: number;
+    }
+  | {
+      type: 'pan';
+      startX: number;
+      startY: number;
+      startZoomX: number;
+      startZoomY: number;
+    };
+
 const MIN_ZOOM = 1;
 const DOUBLE_TAP_ZOOM = 2;
 const MAX_ZOOM = 4;
@@ -61,6 +75,7 @@ const TOUCH_MOVE_TOLERANCE_PX = 8;
 const IMAGE_LOAD_TIMEOUT_MS = 12_000;
 const IMAGE_TRANSITION_DURATION_MS = 1500;
 const IMAGE_TRANSITION_EASING = 'cubic-bezier(0.22, 1, 0.36, 1)';
+const AUTOPLAY_INTERVAL_MS = 3_000;
 const AUTOPLAY_FAILURE_DELAY_MS = 700;
 
 type ImageTransition = {
@@ -200,9 +215,11 @@ export default function FullscreenLightbox({
   const [isGestureActive, setIsGestureActive] = useState(false);
   const zoomRef = useRef<ZoomState>({ scale: MIN_ZOOM, x: 0, y: 0 });
   const gestureRef = useRef<GestureState | null>(null);
+  const mouseGestureRef = useRef<MouseGesture | null>(null);
   const lastTapRef = useRef<{ time: number; x: number; y: number } | null>(null);
   const didPinchRef = useRef(false);
   const didMoveRef = useRef(false);
+  const preloadedImagesRef = useRef<Map<string, Promise<void>>>(new Map());
 
   const currentPhoto = photos[currentIndex];
   const displayedPhoto = photos[displayedIndex];
@@ -219,6 +236,43 @@ export default function FullscreenLightbox({
   const resetZoom = useCallback(() => {
     updateZoom({ scale: MIN_ZOOM, x: 0, y: 0 });
   }, [updateZoom]);
+
+  const preloadImage = useCallback((src: string) => {
+    if (!src) return Promise.resolve();
+
+    const existingPromise = preloadedImagesRef.current.get(src);
+    if (existingPromise) return existingPromise;
+
+    const promise = new Promise<void>((resolve) => {
+      const image = new window.Image();
+      let settled = false;
+      let timeout: ReturnType<typeof setTimeout>;
+
+      const finish = () => {
+        if (settled) return;
+        settled = true;
+        clearTimeout(timeout);
+        resolve();
+      };
+
+      timeout = setTimeout(finish, IMAGE_LOAD_TIMEOUT_MS);
+      image.decoding = 'async';
+      image.loading = 'eager';
+      image.onload = () => {
+        if (typeof image.decode !== 'function') {
+          finish();
+          return;
+        }
+
+        void image.decode().catch(() => undefined).then(finish);
+      };
+      image.onerror = finish;
+      image.src = src;
+    });
+
+    preloadedImagesRef.current.set(src, promise);
+    return promise;
+  }, []);
 
   // Request fullscreen on mount
   useEffect(() => {
@@ -283,7 +337,7 @@ export default function FullscreenLightbox({
     return () => mediaQuery.removeEventListener('change', updateMotionPreference);
   }, []);
 
-  const navigate = useCallback((direction: 'next' | 'previous') => {
+  const navigate = useCallback((direction: 'next' | 'previous', animate = false) => {
     if (photos.length <= 1) return;
 
     const offset = direction === 'next' ? 1 : -1;
@@ -298,7 +352,7 @@ export default function FullscreenLightbox({
     lastTapRef.current = null;
     didPinchRef.current = false;
 
-    if (!displayedPhoto || displayedPhoto.isVideo || targetPhoto?.isVideo) {
+    if (!animate || !displayedPhoto || displayedPhoto.isVideo || targetPhoto?.isVideo) {
       setImageTransition(null);
       setDisplayedIndex(targetIndex);
       setImageLoadState(targetPhoto?.isVideo ? 'loaded' : 'loading');
@@ -316,8 +370,8 @@ export default function FullscreenLightbox({
     });
   }, [currentIndex, displayedIndex, displayedPhoto, imageLoadState, imageTransition, photos, resetZoom]);
 
-  const handleNext = useCallback(() => {
-    navigate('next');
+  const handleNext = useCallback((animate = false) => {
+    navigate('next', animate);
   }, [navigate]);
 
   const handlePrevious = useCallback(() => {
@@ -330,14 +384,23 @@ export default function FullscreenLightbox({
     onAutoplayToggle?.(false);
   }, [isAutoplay, onAutoplayToggle]);
 
-  // Autoplay effect - skip videos during slideshow (they play on their own)
+  useEffect(() => {
+    if (!isAutoplay || photos.length <= 1 || !isCurrentPhotoLoaded || currentPhoto?.isVideo) return;
+
+    const nextPhoto = photos[(currentIndex + 1) % photos.length];
+    if (!nextPhoto?.isVideo) {
+      void preloadImage(nextPhoto?.src ?? '');
+    }
+  }, [currentIndex, currentPhoto?.isVideo, isAutoplay, isCurrentPhotoLoaded, photos, preloadImage]);
+
+  // Autoplay effect - wait for the next image before starting the slideshow transition.
   useEffect(() => {
     if (!isAutoplay || photos.length === 0) return;
     if (currentPhoto?.isVideo) return;
 
     if (isCurrentPhotoFailed) {
       const timeout = setTimeout(() => {
-        handleNext();
+        handleNext(true);
       }, AUTOPLAY_FAILURE_DELAY_MS);
 
       return () => clearTimeout(timeout);
@@ -345,18 +408,31 @@ export default function FullscreenLightbox({
 
     if (!isCurrentPhotoLoaded) return;
 
-    const interval = setInterval(() => {
-      handleNext();
-    }, 3000);
+    let isActive = true;
+    const nextPhoto = photos[(currentIndex + 1) % photos.length];
+    const timeout = setTimeout(() => {
+      const nextImageReady = nextPhoto?.isVideo
+        ? Promise.resolve()
+        : preloadImage(nextPhoto?.src ?? '');
 
-    return () => clearInterval(interval);
+      void nextImageReady.then(() => {
+        if (isActive) handleNext(true);
+      });
+    }, AUTOPLAY_INTERVAL_MS);
+
+    return () => {
+      isActive = false;
+      clearTimeout(timeout);
+    };
   }, [
+    currentIndex,
     handleNext,
     isAutoplay,
     isCurrentPhotoFailed,
     isCurrentPhotoLoaded,
-    photos.length,
     currentPhoto?.isVideo,
+    photos,
+    preloadImage,
   ]);
 
   useEffect(() => {
@@ -502,6 +578,96 @@ export default function FullscreenLightbox({
     );
   };
 
+  const handleImagePointerDown = (event: React.PointerEvent<HTMLElement>) => {
+    if (
+      event.pointerType !== 'mouse' ||
+      event.button !== 0 ||
+      isInteractiveTouchTarget(event.target) ||
+      currentPhoto.isVideo ||
+      imageLoadState === 'loading'
+    ) return;
+
+    event.preventDefault();
+    event.currentTarget.setPointerCapture(event.pointerId);
+    const currentZoom = zoomRef.current;
+    mouseGestureRef.current = currentZoom.scale > MIN_ZOOM
+      ? {
+          type: 'pan',
+          startX: event.clientX,
+          startY: event.clientY,
+          startZoomX: currentZoom.x,
+          startZoomY: currentZoom.y,
+        }
+      : {
+          type: 'swipe',
+          startX: event.clientX,
+          startY: event.clientY,
+        };
+
+    if (currentZoom.scale > MIN_ZOOM) {
+      setIsGestureActive(true);
+    }
+  };
+
+  const handleImagePointerMove = (event: React.PointerEvent<HTMLElement>) => {
+    if (event.pointerType !== 'mouse') return;
+
+    const gesture = mouseGestureRef.current;
+    if (!gesture) return;
+
+    const deltaX = event.clientX - gesture.startX;
+    const deltaY = event.clientY - gesture.startY;
+    event.preventDefault();
+
+    if (gesture.type === 'pan') {
+      updateZoom({
+        scale: zoomRef.current.scale,
+        x: gesture.startZoomX + deltaX,
+        y: gesture.startZoomY + deltaY,
+      });
+    }
+  };
+
+  const handleImagePointerUp = (event: React.PointerEvent<HTMLElement>) => {
+    if (event.pointerType !== 'mouse') return;
+
+    const gesture = mouseGestureRef.current;
+    if (!gesture) return;
+
+    mouseGestureRef.current = null;
+    setIsGestureActive(false);
+    if (event.currentTarget.hasPointerCapture(event.pointerId)) {
+      event.currentTarget.releasePointerCapture(event.pointerId);
+    }
+
+    if (gesture.type === 'pan') return;
+
+    const deltaX = event.clientX - gesture.startX;
+    const deltaY = event.clientY - gesture.startY;
+    const isHorizontalSwipe =
+      Math.abs(deltaX) >= SWIPE_TRIGGER_DISTANCE_PX &&
+      Math.abs(deltaX) > Math.abs(deltaY) * 1.2;
+
+    if (!isHorizontalSwipe) return;
+
+    pauseAutoplayForManualNavigation();
+    if (deltaX < 0) {
+      handleNext();
+    } else {
+      handlePrevious();
+    }
+  };
+
+  const handleImagePointerCancel = (event: React.PointerEvent<HTMLElement>) => {
+    if (event.pointerType !== 'mouse') return;
+
+    mouseGestureRef.current = null;
+    setIsGestureActive(false);
+    if (event.currentTarget.hasPointerCapture(event.pointerId)) {
+      event.currentTarget.releasePointerCapture(event.pointerId);
+    }
+  };
+
   const resetTouchGesture = (resetPinch = true) => {
     gestureRef.current = null;
     setIsGestureActive(false);
@@ -515,7 +681,6 @@ export default function FullscreenLightbox({
     if (
       isInteractiveTouchTarget(event.target) ||
       currentPhoto.isVideo ||
-      imageTransition ||
       imageLoadState === 'loading'
     ) return;
 
@@ -625,7 +790,7 @@ export default function FullscreenLightbox({
     const gesture = gestureRef.current;
     resetTouchGesture(!didPinch || event.touches.length === 0);
 
-    if (isInteractiveTarget || currentPhoto.isVideo || imageTransition) {
+    if (isInteractiveTarget || currentPhoto.isVideo) {
       lastTapRef.current = null;
       return;
     }
@@ -743,14 +908,22 @@ export default function FullscreenLightbox({
 
       {/* Main media */}
       <div
-        className="absolute inset-0 flex items-center justify-center w-full h-full overflow-hidden"
+        className="absolute inset-0 flex items-center justify-center w-full h-full overflow-hidden select-none"
+        onPointerDown={handleImagePointerDown}
+        onPointerMove={handleImagePointerMove}
+        onPointerUp={handleImagePointerUp}
+        onPointerCancel={handleImagePointerCancel}
         onTouchStart={handleImageTouchStart}
         onTouchMove={handleImageTouchMove}
         onTouchEnd={handleImageTouchEnd}
         onTouchCancel={() => resetTouchGesture()}
         onDoubleClick={handleImageDoubleClick}
         onWheel={handleImageWheel}
-        style={{ touchAction: displayedPhoto?.isVideo ? 'auto' : 'none' }}
+        style={{
+          touchAction: displayedPhoto?.isVideo ? 'auto' : 'none',
+          userSelect: 'none',
+          WebkitUserSelect: 'none',
+        }}
       >
         {displayedPhoto?.isVideo && displayedPhoto.videoSrc ? (
           <>
@@ -759,6 +932,8 @@ export default function FullscreenLightbox({
               src={displayedPhoto.videoSrc}
               controls
               autoPlay
+              muted
+              playsInline
               className="object-contain"
               style={{
                 width: '100vw',
@@ -769,7 +944,10 @@ export default function FullscreenLightbox({
               onWaiting={() => setIsVideoLoading(true)}
               onStalled={() => setIsVideoLoading(true)}
               onLoadedMetadata={() => setIsVideoLoading(false)}
-              onCanPlay={() => setIsVideoLoading(false)}
+              onCanPlay={(event) => {
+                setIsVideoLoading(false);
+                void event.currentTarget.play().catch(() => undefined);
+              }}
               onPlaying={() => setIsVideoLoading(false)}
               onEnded={handleVideoEnded}
               onError={() => setIsVideoLoading(false)}
