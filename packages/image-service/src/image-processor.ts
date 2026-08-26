@@ -105,7 +105,7 @@ export async function generateImageDerivatives(
   }
 
   // Create base image instance with auto-orientation from EXIF metadata
-  let baseImage: sharp.Sharp;
+  let baseImage: ReturnType<typeof sharp>;
   try {
     baseImage = sharp(actualInputPath).rotate();
   } catch (error) {
@@ -121,7 +121,7 @@ export async function generateImageDerivatives(
   }
 
   // Get metadata - for SVG, Sharp will rasterize to get dimensions
-  let metadata: sharp.Metadata;
+  let metadata: Awaited<ReturnType<typeof baseImage.metadata>>;
   try {
     metadata = await baseImage.metadata();
   } catch (error) {

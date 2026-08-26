@@ -28,15 +28,5 @@
   "engines": {
     "node": ">=20.0.0",
     "pnpm": ">=8.0.0"
-  },
-  "pnpm": {
-    "overrides": {
-      "@memories/app>eslint": "9.39.2",
-      "@babel/core": "7.29.7",
-      "esbuild": "0.28.1",
-      "js-yaml": "4.3.0",
-      "postcss": "8.5.14",
-      "qs": "6.15.3"
-    }
   }
 }
