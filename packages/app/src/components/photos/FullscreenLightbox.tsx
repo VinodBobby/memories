@@ -220,12 +220,45 @@ export default function FullscreenLightbox({
   const didPinchRef = useRef(false);
   const didMoveRef = useRef(false);
   const preloadedImagesRef = useRef<Map<string, Promise<void>>>(new Map());
+  const videoRef = useRef<HTMLVideoElement>(null);
 
   const currentPhoto = photos[currentIndex];
   const displayedPhoto = photos[displayedIndex];
   const downloadSrc = currentPhoto?.isVideo ? currentPhoto.videoSrc : currentPhoto?.src;
   const isCurrentPhotoLoaded = !imageTransition && imageLoadState === 'loaded';
   const isCurrentPhotoFailed = (!imageTransition && imageLoadState === 'error') || imageTransition?.phase === 'error';
+
+  const playVideo = useCallback((video: HTMLVideoElement) => {
+    // Set these properties before calling play(). Safari, especially in Private
+    // mode, checks the DOM properties when deciding whether muted autoplay is allowed.
+    video.defaultMuted = true;
+    video.muted = true;
+    video.playsInline = true;
+
+    void video.play().catch(() => {
+      // Autoplay may still be blocked by the browser. The native controls remain
+      // available so the user can start playback manually.
+    });
+  }, []);
+
+  useEffect(() => {
+    if (!displayedPhoto?.isVideo || !displayedPhoto.videoSrc) return;
+
+    const video = videoRef.current;
+    if (!video) return;
+
+    const attemptPlayback = () => playVideo(video);
+    video.addEventListener('loadedmetadata', attemptPlayback);
+    video.addEventListener('loadeddata', attemptPlayback);
+    video.addEventListener('canplay', attemptPlayback);
+    attemptPlayback();
+
+    return () => {
+      video.removeEventListener('loadedmetadata', attemptPlayback);
+      video.removeEventListener('loadeddata', attemptPlayback);
+      video.removeEventListener('canplay', attemptPlayback);
+    };
+  }, [displayedPhoto, playVideo]);
 
   const updateZoom = useCallback((next: ZoomState) => {
     const clamped = clampZoomState(next);
@@ -583,8 +616,7 @@ export default function FullscreenLightbox({
       event.pointerType !== 'mouse' ||
       event.button !== 0 ||
       isInteractiveTouchTarget(event.target) ||
-      currentPhoto.isVideo ||
-      imageLoadState === 'loading'
+      currentPhoto.isVideo
     ) return;
 
     event.preventDefault();
@@ -680,8 +712,7 @@ export default function FullscreenLightbox({
   const handleImageTouchStart = (event: React.TouchEvent<HTMLElement>) => {
     if (
       isInteractiveTouchTarget(event.target) ||
-      currentPhoto.isVideo ||
-      imageLoadState === 'loading'
+      currentPhoto.isVideo
     ) return;
 
     if (event.touches.length === 2) {
@@ -929,6 +960,7 @@ export default function FullscreenLightbox({
           <>
             <video
               key={displayedPhoto.id}
+              ref={videoRef}
               src={displayedPhoto.videoSrc}
               controls
               autoPlay
@@ -946,7 +978,7 @@ export default function FullscreenLightbox({
               onLoadedMetadata={() => setIsVideoLoading(false)}
               onCanPlay={(event) => {
                 setIsVideoLoading(false);
-                void event.currentTarget.play().catch(() => undefined);
+                playVideo(event.currentTarget);
               }}
               onPlaying={() => setIsVideoLoading(false)}
               onEnded={handleVideoEnded}
