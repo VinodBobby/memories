@@ -36,11 +36,10 @@ export async function GET(
       return NextResponse.json({ error: 'Gallery not found' }, { status: 404 });
     }
 
-    // Fetch photos - ordered by created_at ascending (oldest first)
-    // Select only needed columns (exclude metadata JSONB to reduce payload size)
+    // Include metadata so Live Photo stills and paired videos can be presented as one item.
     const { data: photos, error } = await auth
       .from('photos')
-      .select('id, gallery_id, user_id, original_filename, storage_path, webp_path, thumbnail_path, width, height, file_size, mime_type, is_deleted, created_at, updated_at, deleted_at')
+      .select('id, gallery_id, user_id, original_filename, storage_path, webp_path, thumbnail_path, width, height, file_size, mime_type, metadata, is_deleted, created_at, updated_at, deleted_at')
       .eq('gallery_id', id)
       .eq('is_deleted', false)
       .order('created_at', { ascending: true });
@@ -57,5 +56,4 @@ export async function GET(
     );
   }
 }
-
 

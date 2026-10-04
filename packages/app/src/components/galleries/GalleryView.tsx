@@ -186,8 +186,10 @@ export default function GalleryView({ gallery, photos: initialPhotos, userId, in
     }
   }
 
-  const handlePhotosAdded = () => {
-    setShowUploadArea(false)
+  const handlePhotosAdded = (allUploadsSucceeded: boolean) => {
+    if (allUploadsSucceeded) {
+      setShowUploadArea(false)
+    }
     router.refresh()
   }
 

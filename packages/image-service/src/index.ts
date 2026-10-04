@@ -24,6 +24,7 @@ const SOCIAL_PREVIEW_PREFIX = 'social/';
 const SOCIAL_PREVIEW_WIDTH = 1200;
 const SOCIAL_PREVIEW_HEIGHT = 630;
 const SOCIAL_PREVIEW_QUALITY = 85;
+const UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 const SENTINEL_PROCESSED_FILE = '59046e6b-2977-4ae0-8e8a-30fc456f989e-luxury_body-thumb.webp';
 const SENTINEL_READ_TIMEOUT_MS = 2000;
 const UPLOAD_DIR = process.env.UPLOAD_DIR
@@ -479,6 +480,12 @@ app.post('/api/upload', upload.single('file'), async (req, res) => {
       return res.status(400).json({ error: 'Missing gallery_id' });
     }
 
+    const rawLivePhotoId = req.body.live_photo_id;
+    if (rawLivePhotoId !== undefined && (typeof rawLivePhotoId !== 'string' || !UUID_PATTERN.test(rawLivePhotoId))) {
+      await fs.unlink(req.file.path);
+      return res.status(400).json({ error: 'Invalid Live Photo identifier' });
+    }
+
     // Resolve effective user_id — for anonymous uploads, look up gallery owner
     let effectiveUserId = user_id;
     if (!user_id) {
@@ -508,6 +515,14 @@ app.post('/api/upload', upload.single('file'), async (req, res) => {
     const originalFilename = req.file.originalname;
     const mimeType = req.file.mimetype;
     const isVideo = isVideoFile(originalFilename, mimeType);
+    const livePhotoId = rawLivePhotoId as string | undefined;
+    const isLivePhotoStill = /\.(heic|heif|jpe?g)$/i.test(originalFilename);
+    const isLivePhotoMotion = /\.mov$/i.test(originalFilename);
+
+    if (livePhotoId && !(isVideo ? isLivePhotoMotion : isLivePhotoStill)) {
+      await fs.unlink(filePath);
+      return res.status(400).json({ error: 'Live Photos need a HEIC, HEIF, or JPEG still and a MOV video' });
+    }
 
     const queue = isVideo ? videoQueue : imageQueue;
 
@@ -526,6 +541,9 @@ app.post('/api/upload', upload.single('file'), async (req, res) => {
           file_size: result.file_size,
           mime_type: mimeType,
           duration: result.duration,
+          metadata: livePhotoId
+            ? { live_photo_id: livePhotoId, live_photo_role: 'motion' }
+            : undefined,
         });
       } else {
         const result = await processImage(filePath, originalFilename, UPLOAD_DIR, PROCESSED_DIR);
@@ -542,6 +560,9 @@ app.post('/api/upload', upload.single('file'), async (req, res) => {
           mime_type: mimeType,
           metadata: {
             image_processing_spec_version: IMAGE_PROCESSING_SPEC_VERSION,
+            ...(livePhotoId
+              ? { live_photo_id: livePhotoId, live_photo_role: 'still' }
+              : {}),
           },
         });
       }

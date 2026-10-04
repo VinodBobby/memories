@@ -1,7 +1,7 @@
 'use client';
 
 import { useState, useMemo, useRef, useEffect, useCallback, useLayoutEffect } from 'react';
-import { Maximize2, Play, Trash2, Film } from 'lucide-react';
+import { Maximize2, Play, Trash2, Film, CircleDot } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import FullscreenLightbox from '@/components/photos/FullscreenLightbox';
 import DeleteConfirmationModal from '@/components/common/DeleteConfirmationModal';
@@ -17,6 +17,11 @@ function formatDuration(seconds: number): string {
   const mins = Math.floor(seconds / 60);
   const secs = Math.floor(seconds % 60);
   return `${mins}:${secs.toString().padStart(2, '0')}`;
+}
+
+function getLivePhotoKey(livePhotoId: string, filename: string, userId: string): string {
+  const basename = filename.replace(/\.[^.]+$/, '').normalize('NFC').toLowerCase();
+  return `${livePhotoId}:${userId}:${basename}`;
 }
 
 interface PhotoGridProps {
@@ -37,6 +42,8 @@ interface PhotoWithSrc extends Photo {
   isCover?: boolean;
   isVideo: boolean;
   videoSrc?: string;
+  isLivePhoto: boolean;
+  livePhotoVideoSrc?: string;
 }
 
 function estimatePhotoCardHeight(photo: PhotoWithSrc, columnWidth: number): number {
@@ -78,60 +85,106 @@ export default function PhotoGrid({
   const cdnUrl = useMemo(() => process.env.NEXT_PUBLIC_CDN_URL, []);
 
   const photosWithSrc: PhotoWithSrc[] = useMemo(() => {
-    return photos.map((photo) => {
+    const livePhotoVideos = new Map<string, string>();
+    const livePhotoStills = new Set<string>();
+
+    photos.forEach((photo) => {
+      const metadata = photo.metadata as Record<string, unknown> | undefined;
+      const livePhotoId = typeof metadata?.live_photo_id === 'string' ? metadata.live_photo_id : null;
+      const livePhotoKey = livePhotoId ? getLivePhotoKey(livePhotoId, photo.original_filename, photo.user_id) : null;
+      const livePhotoRole = metadata?.live_photo_role;
       const isVideo = photo.media_type === 'video' ||
-        (photo.metadata as Record<string, unknown>)?.media_type === 'video' ||
+        metadata?.media_type === 'video' ||
         photo.mime_type?.startsWith('video/');
 
-      let thumbnailSrc = '';
-      const thumbBase = isVideo ? 'videos' : 'processed';
-      if (cdnUrl && photo.thumbnail_path) {
-        thumbnailSrc = `${cdnUrl}/${thumbBase}/${photo.thumbnail_path}`;
-      } else if (photo.thumbnail_path) {
-        thumbnailSrc = `${imageServiceUrl}/${thumbBase}/${photo.thumbnail_path}`;
-      } else if (photo.webp_path) {
-        thumbnailSrc = cdnUrl
-          ? `${cdnUrl}/processed/${photo.webp_path}`
-          : `${imageServiceUrl}/processed/${photo.webp_path}`;
-      } else if (photo.storage_path) {
-        thumbnailSrc = `${imageServiceUrl}/${photo.storage_path}`;
+      if (livePhotoKey && livePhotoRole === 'still' && !isVideo) {
+        livePhotoStills.add(livePhotoKey);
       }
-
-      let fullSizeSrc = '';
-      if (!isVideo) {
-        if (cdnUrl && photo.webp_path) {
-          fullSizeSrc = `${cdnUrl}/processed/${photo.webp_path}`;
-        } else if (photo.webp_path) {
-          fullSizeSrc = `${imageServiceUrl}/processed/${photo.webp_path}`;
-        } else if (photo.storage_path) {
-          fullSizeSrc = `${imageServiceUrl}/${photo.storage_path}`;
+      if (livePhotoKey && livePhotoRole === 'motion' && isVideo) {
+        const videoPath = photo.video_path || (typeof metadata?.video_path === 'string' ? metadata.video_path : undefined);
+        if (videoPath && !livePhotoVideos.has(livePhotoKey)) {
+          livePhotoVideos.set(livePhotoKey, videoPath);
         }
       }
-
-      let videoSrc: string | undefined;
-      if (isVideo) {
-        const videoPath = photo.video_path || (photo.metadata as Record<string, unknown>)?.video_path as string;
-        if (videoPath) {
-          videoSrc = cdnUrl
-            ? `${cdnUrl}/videos/${videoPath}`
-            : `${imageServiceUrl}/videos/${videoPath}`;
-        }
-      }
-
-      const aspectRatio = photo.width && photo.height ? photo.width / photo.height : 1;
-      const duration = photo.duration || (photo.metadata as Record<string, unknown>)?.duration as number | undefined;
-
-      return {
-        ...photo,
-        src: thumbnailSrc,
-        fullSizeSrc,
-        aspectRatio,
-        isCover: coverPhotoId ? photo.id === coverPhotoId : false,
-        isVideo,
-        videoSrc,
-        duration,
-      };
     });
+
+    return photos
+      .filter((photo) => {
+        const metadata = photo.metadata as Record<string, unknown> | undefined;
+        const livePhotoId = typeof metadata?.live_photo_id === 'string' ? metadata.live_photo_id : null;
+        const livePhotoKey = livePhotoId ? getLivePhotoKey(livePhotoId, photo.original_filename, photo.user_id) : null;
+        return !(metadata?.live_photo_role === 'motion' && livePhotoKey && livePhotoStills.has(livePhotoKey));
+      })
+      .map((photo) => {
+        const metadata = photo.metadata as Record<string, unknown> | undefined;
+        const isVideo = photo.media_type === 'video' ||
+          metadata?.media_type === 'video' ||
+          photo.mime_type?.startsWith('video/');
+        const livePhotoId = typeof metadata?.live_photo_id === 'string' ? metadata.live_photo_id : null;
+        const livePhotoKey = livePhotoId
+          ? getLivePhotoKey(livePhotoId, photo.original_filename, photo.user_id)
+          : null;
+        const pairedVideoPath =
+          !isVideo && metadata?.live_photo_role === 'still' && livePhotoKey
+            ? livePhotoVideos.get(livePhotoKey)
+            : undefined;
+        const livePhotoVideoSrc = pairedVideoPath
+          ? cdnUrl
+            ? `${cdnUrl}/videos/${pairedVideoPath}`
+            : `${imageServiceUrl}/videos/${pairedVideoPath}`
+          : undefined;
+
+        let thumbnailSrc = '';
+        const thumbBase = isVideo ? 'videos' : 'processed';
+        if (cdnUrl && photo.thumbnail_path) {
+          thumbnailSrc = `${cdnUrl}/${thumbBase}/${photo.thumbnail_path}`;
+        } else if (photo.thumbnail_path) {
+          thumbnailSrc = `${imageServiceUrl}/${thumbBase}/${photo.thumbnail_path}`;
+        } else if (photo.webp_path) {
+          thumbnailSrc = cdnUrl
+            ? `${cdnUrl}/processed/${photo.webp_path}`
+            : `${imageServiceUrl}/processed/${photo.webp_path}`;
+        } else if (photo.storage_path) {
+          thumbnailSrc = `${imageServiceUrl}/${photo.storage_path}`;
+        }
+
+        let fullSizeSrc = '';
+        if (!isVideo) {
+          if (cdnUrl && photo.webp_path) {
+            fullSizeSrc = `${cdnUrl}/processed/${photo.webp_path}`;
+          } else if (photo.webp_path) {
+            fullSizeSrc = `${imageServiceUrl}/processed/${photo.webp_path}`;
+          } else if (photo.storage_path) {
+            fullSizeSrc = `${imageServiceUrl}/${photo.storage_path}`;
+          }
+        }
+
+        let videoSrc: string | undefined;
+        if (isVideo) {
+          const videoPath = photo.video_path || (typeof metadata?.video_path === 'string' ? metadata.video_path : undefined);
+          if (videoPath) {
+            videoSrc = cdnUrl
+              ? `${cdnUrl}/videos/${videoPath}`
+              : `${imageServiceUrl}/videos/${videoPath}`;
+          }
+        }
+
+        const aspectRatio = photo.width && photo.height ? photo.width / photo.height : 1;
+        const duration = photo.duration || (typeof metadata?.duration === 'number' ? metadata.duration : undefined);
+
+        return {
+          ...photo,
+          src: thumbnailSrc,
+          fullSizeSrc,
+          aspectRatio,
+          isCover: coverPhotoId ? photo.id === coverPhotoId : false,
+          isVideo,
+          videoSrc,
+          isLivePhoto: !!livePhotoVideoSrc,
+          livePhotoVideoSrc,
+          duration,
+        };
+      });
   }, [photos, cdnUrl, imageServiceUrl, coverPhotoId]);
 
   // Reset visible count when the photo list changes (new gallery loaded)
@@ -394,6 +447,8 @@ export default function PhotoGrid({
             aspectRatio: p.aspectRatio,
             isVideo: p.isVideo,
             videoSrc: p.videoSrc,
+            isLivePhoto: p.isLivePhoto,
+            livePhotoVideoSrc: p.livePhotoVideoSrc,
           }))}
           initialPhotoId={lightboxPhoto.photoId}
           onClose={handleLightboxClose}
@@ -509,11 +564,17 @@ function PhotoCard({
             {photo.duration ? formatDuration(photo.duration) : 'Video'}
           </div>
         )}
+        {photo.isLivePhoto && (
+          <div className="absolute top-2 right-2 bg-black/70 text-white text-xs font-medium px-2 py-1 rounded flex items-center gap-1">
+            <CircleDot className="w-3 h-3" />
+            Live
+          </div>
+        )}
         <button
           type="button"
           className="absolute inset-0 z-10 cursor-zoom-in focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-white active:bg-black/10"
           onClick={() => onFullscreen(photo)}
-          aria-label={`${photo.isVideo ? 'Play' : 'View'} ${photo.original_filename}`}
+          aria-label={`${photo.isVideo || photo.isLivePhoto ? 'Play' : 'View'} ${photo.original_filename}`}
         />
         <div className="pointer-events-none absolute inset-0 bg-gradient-to-t from-black/35 via-transparent to-transparent opacity-0 transition-opacity group-hover:opacity-100 group-focus-within:opacity-100 max-lg:opacity-100 [@media(hover:none)]:opacity-100 [@media(pointer:coarse)]:opacity-100">
           <p className="absolute inset-x-0 bottom-0 px-3 pb-3 text-xs font-medium text-white truncate max-lg:hidden [@media(hover:none)]:hidden [@media(pointer:coarse)]:hidden">

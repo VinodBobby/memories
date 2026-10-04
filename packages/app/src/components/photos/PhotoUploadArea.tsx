@@ -8,7 +8,7 @@ import { useAuth } from '@/hooks/useAuth';
 
 interface PhotoUploadAreaProps {
   galleryId: string;
-  onPhotosAdded?: () => void;
+  onPhotosAdded?: (allUploadsSucceeded: boolean) => void;
   onCancel?: () => void;
   anonymous?: boolean;
 }
@@ -18,6 +18,7 @@ type FileStatus = 'pending' | 'uploading' | 'done' | 'error';
 interface TrackedFile {
   file: File;
   previewUrl?: string;
+  livePhotoId?: string;
   status: FileStatus;
   progress: number;
   error?: string;
@@ -26,6 +27,50 @@ interface TrackedFile {
 
 const MAX_CONCURRENT_UPLOADS = 3;
 const MAX_RETRIES = 2;
+const LIVE_PHOTO_STILL_EXTENSIONS = new Set(['heic', 'heif', 'jpg', 'jpeg']);
+
+function getFileExtension(file: File): string {
+  return file.name.split('.').pop()?.toLowerCase() || '';
+}
+
+function isVideoFile(file: File): boolean {
+  return file.type.startsWith('video/') || getFileExtension(file) === 'mov';
+}
+
+function pairLivePhotoFiles(files: TrackedFile[]): TrackedFile[] {
+  const nextFiles = [...files];
+  const groupedFiles = new Map<string, { stills: number[]; videos: number[] }>();
+
+  nextFiles.forEach((tracked, index) => {
+    const extension = getFileExtension(tracked.file);
+    const isStill = LIVE_PHOTO_STILL_EXTENSIONS.has(extension);
+    if ((!isStill && extension !== 'mov') || tracked.status === 'done') return;
+
+    const key = tracked.file.name
+      .slice(0, -(extension.length + 1))
+      .normalize('NFC')
+      .toLowerCase();
+    const group = groupedFiles.get(key) || { stills: [], videos: [] };
+    (isStill ? group.stills : group.videos).push(index);
+    groupedFiles.set(key, group);
+  });
+
+  groupedFiles.forEach(({ stills, videos }) => {
+    if (stills.length !== 1 || videos.length !== 1) return;
+
+    const still = nextFiles[stills[0]];
+    const video = nextFiles[videos[0]];
+    if (still.status === 'uploading' || video.status === 'uploading') return;
+
+    const sharedId = still.livePhotoId && still.livePhotoId === video.livePhotoId
+      ? still.livePhotoId
+      : crypto.randomUUID();
+    still.livePhotoId = sharedId;
+    video.livePhotoId = sharedId;
+  });
+
+  return nextFiles;
+}
 
 class UploadError extends Error {
   constructor(
@@ -105,10 +150,12 @@ export default function PhotoUploadArea({ galleryId, onPhotosAdded, onCancel, an
     if (file.type.startsWith('image/') || file.type.startsWith('video/')) {
       return true;
     }
+    const imageExtensions = ['.jpg', '.jpeg', '.png', '.gif', '.webp', '.bmp', '.tiff', '.tif', '.avif', '.heif', '.heic', '.heics', '.heifs', '.svg'];
     const rawExtensions = ['.cr2', '.cr3', '.nef', '.arw', '.raf', '.orf', '.rw2', '.pef', '.dng', '.raw'];
     const videoExtensions = ['.mp4', '.mov', '.webm', '.avi', '.mkv', '.m4v', '.wmv', '.flv', '.3gp', '.mts', '.m2ts', '.ts', '.mpg', '.mpeg', '.ogv', '.vob', '.asf', '.f4v', '.3g2', '.mxf', '.divx', '.rm', '.rmvb'];
     const fileName = file.name.toLowerCase();
-    return rawExtensions.some(ext => fileName.endsWith(ext)) ||
+    return imageExtensions.some(ext => fileName.endsWith(ext)) ||
+      rawExtensions.some(ext => fileName.endsWith(ext)) ||
       videoExtensions.some(ext => fileName.endsWith(ext));
   };
 
@@ -116,18 +163,21 @@ export default function PhotoUploadArea({ galleryId, onPhotosAdded, onCancel, an
     const supported = files.filter(isSupportedMediaFile);
     const newTracked: TrackedFile[] = supported.map(file => ({
       file,
-      previewUrl: file.type.startsWith('video/') ? undefined : URL.createObjectURL(file),
+      previewUrl: isVideoFile(file) ? undefined : URL.createObjectURL(file),
       status: 'pending',
       progress: 0,
       retryable: false,
     }));
-    setTrackedFiles(prev => [...prev, ...newTracked]);
+    const nextFiles = pairLivePhotoFiles([...trackedFilesRef.current, ...newTracked]);
+    trackedFilesRef.current = nextFiles;
+    setTrackedFiles(nextFiles);
   };
 
   const handleDrop = (e: React.DragEvent) => {
     e.preventDefault();
     e.stopPropagation();
     setIsDragActive(false);
+    if (uploading) return;
     addFiles(Array.from(e.dataTransfer.files));
   };
 
@@ -138,14 +188,13 @@ export default function PhotoUploadArea({ galleryId, onPhotosAdded, onCancel, an
   };
 
   const handleRemoveFile = (index: number) => {
-    setTrackedFiles(prev => {
-      const next = [...prev];
-      const [removed] = next.splice(index, 1);
-      if (removed?.previewUrl) {
-        URL.revokeObjectURL(removed.previewUrl);
-      }
-      return next;
-    });
+    const next = [...trackedFilesRef.current];
+    const [removed] = next.splice(index, 1);
+    if (removed?.previewUrl) {
+      URL.revokeObjectURL(removed.previewUrl);
+    }
+    trackedFilesRef.current = next;
+    setTrackedFiles(next);
   };
 
   const updateFile = useCallback((index: number, updates: Partial<TrackedFile>) => {
@@ -169,9 +218,9 @@ export default function PhotoUploadArea({ galleryId, onPhotosAdded, onCancel, an
     index: number,
     uploadUrl: string,
     userId: string | null
-  ): Promise<void> => {
+  ): Promise<boolean> => {
     for (let attempt = 0; attempt <= MAX_RETRIES; attempt++) {
-      if (abortRef.current) return;
+      if (abortRef.current) return false;
 
       try {
         updateFile(index, { status: 'uploading', progress: 0, error: undefined });
@@ -179,6 +228,9 @@ export default function PhotoUploadArea({ galleryId, onPhotosAdded, onCancel, an
         const formData = new FormData();
         formData.append('file', tracked.file);
         formData.append('gallery_id', galleryId);
+        if (tracked.livePhotoId) {
+          formData.append('live_photo_id', tracked.livePhotoId);
+        }
         if (userId) {
           formData.append('user_id', userId);
         }
@@ -207,9 +259,9 @@ export default function PhotoUploadArea({ galleryId, onPhotosAdded, onCancel, an
         });
 
         updateFile(index, { status: 'done', progress: 100, retryable: false });
-        return;
+        return true;
       } catch (err) {
-        if (abortRef.current) return;
+        if (abortRef.current) return false;
 
         const isRetryable = err instanceof UploadError && err.retryable;
 
@@ -225,9 +277,11 @@ export default function PhotoUploadArea({ galleryId, onPhotosAdded, onCancel, an
           error: err instanceof Error ? err.message : 'Upload failed',
           retryable: isRetryable,
         });
-        return;
+        return false;
       }
     }
+
+    return false;
   };
 
   const handleUpload = async () => {
@@ -252,13 +306,16 @@ export default function PhotoUploadArea({ galleryId, onPhotosAdded, onCancel, an
 
       let cursor = 0;
       const running = new Set<Promise<void>>();
+      const uploadResults = new Map<number, boolean>();
 
       const startNext = (): Promise<void> | null => {
         if (cursor >= pendingIndices.length || abortRef.current) return null;
         const idx = pendingIndices[cursor++];
-        const p = uploadSingleFile(trackedFiles[idx], idx, uploadUrl, userId).finally(() => {
-          running.delete(p);
-        });
+        const p = uploadSingleFile(trackedFiles[idx], idx, uploadUrl, userId)
+          .then((succeeded) => {
+            uploadResults.set(idx, succeeded);
+          })
+          .finally(() => running.delete(p));
         running.add(p);
         return p;
       };
@@ -272,9 +329,25 @@ export default function PhotoUploadArea({ galleryId, onPhotosAdded, onCancel, an
         startNext();
       }
 
-      if (!abortRef.current && onPhotosAdded) {
-        clearTrackedFiles();
-        onPhotosAdded();
+      if (!abortRef.current) {
+        const completedIndices = new Set(
+          [...uploadResults.entries()]
+            .filter(([, succeeded]) => succeeded)
+            .map(([index]) => index),
+        );
+        const allUploadsSucceeded = completedIndices.size === pendingIndices.length;
+
+        if (allUploadsSucceeded) {
+          clearTrackedFiles();
+        } else if (completedIndices.size > 0) {
+          setTrackedFiles((prev) => prev.filter((tracked, index) => {
+            if (!completedIndices.has(index)) return true;
+            if (tracked.previewUrl) URL.revokeObjectURL(tracked.previewUrl);
+            return false;
+          }));
+        }
+
+        onPhotosAdded?.(allUploadsSucceeded);
       }
     } catch (err) {
       console.error('Upload error:', err);
@@ -331,7 +404,7 @@ export default function PhotoUploadArea({ galleryId, onPhotosAdded, onCancel, an
               </Button>
             </label>
             <p className="text-xs text-muted-foreground px-2 wrap-break-word">
-              Supported formats: JPG, PNG, WebP, GIF, BMP, TIFF, AVIF, HEIF/HEIC, SVG, RAW (CR2, CR3, NEF, ARW, RAF, ORF, RW2, PEF, DNG), Video (MP4, MOV, WebM, AVI, MKV, M4V)
+              Supported formats: JPG, PNG, WebP, GIF, BMP, TIFF, AVIF, HEIF/HEIC, SVG, RAW (CR2, CR3, NEF, ARW, RAF, ORF, RW2, PEF, DNG), Video (MP4, MOV, WebM, AVI, MKV, M4V). To keep a Live Photo&apos;s motion, select its matching HEIC/HEIF/JPEG and MOV files together.
             </p>
           </div>
         </CardContent>
@@ -364,7 +437,7 @@ export default function PhotoUploadArea({ galleryId, onPhotosAdded, onCancel, an
           <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-3 max-h-48 overflow-y-auto">
             {trackedFiles.map((tracked, index) => (
               <div key={index} className="relative group">
-                {tracked.file.type.startsWith('video/') ? (
+                {isVideoFile(tracked.file) ? (
                   <div className="w-full h-24 rounded-lg bg-muted flex items-center justify-center">
                     <Film className="w-8 h-8 text-muted-foreground" />
                   </div>
@@ -374,6 +447,12 @@ export default function PhotoUploadArea({ galleryId, onPhotosAdded, onCancel, an
                     alt={tracked.file.name}
                     className="w-full h-24 object-cover rounded-lg bg-muted"
                   />
+                )}
+
+                {tracked.livePhotoId && (
+                  <span className="absolute left-1 top-1 rounded bg-black/70 px-1.5 py-0.5 text-[10px] font-semibold text-white">
+                    LIVE
+                  </span>
                 )}
 
                 {tracked.status === 'uploading' && (

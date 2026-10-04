@@ -12,6 +12,8 @@ interface Photo {
   aspectRatio?: number;
   isVideo?: boolean;
   videoSrc?: string;
+  isLivePhoto?: boolean;
+  livePhotoVideoSrc?: string;
 }
 
 interface FullscreenLightboxProps {
@@ -225,6 +227,9 @@ export default function FullscreenLightbox({
 
   const currentPhoto = photos[currentIndex];
   const displayedPhoto = photos[displayedIndex];
+  const displayedPhotoId = displayedPhoto?.id;
+  const displayedPhotoSrc = displayedPhoto?.src;
+  const isDisplayingStillImage = !!displayedPhoto && !displayedPhoto.isVideo && !displayedPhoto.isLivePhoto;
   const downloadSrc = currentPhoto?.isVideo ? currentPhoto.videoSrc : currentPhoto?.src;
   const isCurrentPhotoLoaded = !imageTransition && imageLoadState === 'loaded';
   const isCurrentPhotoFailed = (!imageTransition && imageLoadState === 'error') || imageTransition?.phase === 'error';
@@ -243,7 +248,12 @@ export default function FullscreenLightbox({
   }, []);
 
   useEffect(() => {
-    if (!displayedPhoto?.isVideo || !displayedPhoto.videoSrc) return;
+    const playbackSrc = displayedPhoto?.isVideo
+      ? displayedPhoto.videoSrc
+      : displayedPhoto?.isLivePhoto
+        ? displayedPhoto.livePhotoVideoSrc
+        : undefined;
+    if (!playbackSrc) return;
 
     const video = videoRef.current;
     if (!video) return;
@@ -390,7 +400,14 @@ export default function FullscreenLightbox({
     lastTapRef.current = null;
     didPinchRef.current = false;
 
-    if (!animate || !displayedPhoto || displayedPhoto.isVideo || targetPhoto?.isVideo) {
+    if (
+      !animate ||
+      !displayedPhoto ||
+      displayedPhoto.isVideo ||
+      displayedPhoto.isLivePhoto ||
+      targetPhoto?.isVideo ||
+      targetPhoto?.isLivePhoto
+    ) {
       setImageTransition(null);
       setDisplayedIndex(targetIndex);
       setImageLoadState(targetPhoto?.isVideo ? 'loaded' : 'loading');
@@ -489,7 +506,7 @@ export default function FullscreenLightbox({
   }, [imageTransition]);
 
   useEffect(() => {
-    if (!displayedPhoto || displayedPhoto.isVideo || imageLoadState !== 'loading' || imageTransition) return;
+    if (!isDisplayingStillImage || imageLoadState !== 'loading' || imageTransition) return;
 
     const timeout = setTimeout(() => {
       if (!isAutoplay && imageRetryCount < 1) {
@@ -501,7 +518,7 @@ export default function FullscreenLightbox({
     }, IMAGE_LOAD_TIMEOUT_MS);
 
     return () => clearTimeout(timeout);
-  }, [displayedPhoto?.id, displayedPhoto?.src, displayedPhoto?.isVideo, imageLoadState, imageRetryCount, imageTransition, isAutoplay]);
+  }, [displayedPhotoId, displayedPhotoSrc, imageLoadState, imageRetryCount, imageTransition, isAutoplay, isDisplayingStillImage]);
 
   useEffect(() => {
     if (!imageTransition || imageTransition.phase !== 'loading') return;
@@ -591,6 +608,7 @@ export default function FullscreenLightbox({
 
   const canZoomImage = () => (
     !currentPhoto.isVideo &&
+    !currentPhoto.isLivePhoto &&
     !imageTransition &&
     imageLoadState === 'loaded'
   );
@@ -623,7 +641,8 @@ export default function FullscreenLightbox({
       event.pointerType !== 'mouse' ||
       event.button !== 0 ||
       isInteractiveTouchTarget(event.target) ||
-      currentPhoto.isVideo
+      currentPhoto.isVideo ||
+      currentPhoto.isLivePhoto
     ) return;
 
     event.preventDefault();
@@ -719,7 +738,8 @@ export default function FullscreenLightbox({
   const handleImageTouchStart = (event: React.TouchEvent<HTMLElement>) => {
     if (
       isInteractiveTouchTarget(event.target) ||
-      currentPhoto.isVideo
+      currentPhoto.isVideo ||
+      currentPhoto.isLivePhoto
     ) return;
 
     if (event.touches.length === 2) {
@@ -828,7 +848,7 @@ export default function FullscreenLightbox({
     const gesture = gestureRef.current;
     resetTouchGesture(!didPinch || event.touches.length === 0);
 
-    if (isInteractiveTarget || currentPhoto.isVideo) {
+    if (isInteractiveTarget || currentPhoto.isVideo || currentPhoto.isLivePhoto) {
       lastTapRef.current = null;
       return;
     }
@@ -958,21 +978,23 @@ export default function FullscreenLightbox({
         onDoubleClick={handleImageDoubleClick}
         onWheel={handleImageWheel}
         style={{
-          touchAction: displayedPhoto?.isVideo ? 'auto' : 'none',
+          touchAction: displayedPhoto?.isVideo || displayedPhoto?.isLivePhoto ? 'auto' : 'none',
           userSelect: 'none',
           WebkitUserSelect: 'none',
         }}
       >
-        {displayedPhoto?.isVideo && displayedPhoto.videoSrc ? (
+        {displayedPhoto && (displayedPhoto.isVideo ? displayedPhoto.videoSrc : displayedPhoto.isLivePhoto ? displayedPhoto.livePhotoVideoSrc : undefined) ? (
           <>
             <video
               key={displayedPhoto.id}
               ref={videoRef}
-              src={displayedPhoto.videoSrc}
+              src={displayedPhoto.isVideo ? displayedPhoto.videoSrc : displayedPhoto.livePhotoVideoSrc}
+              poster={displayedPhoto.isLivePhoto ? displayedPhoto.src : undefined}
               controls
               autoPlay
               muted
               playsInline
+              loop={!!displayedPhoto.isLivePhoto}
               className="object-contain"
               style={{
                 width: '100vw',
@@ -982,7 +1004,10 @@ export default function FullscreenLightbox({
               onLoadStart={() => setIsVideoLoading(true)}
               onWaiting={() => setIsVideoLoading(true)}
               onStalled={() => setIsVideoLoading(true)}
-              onLoadedMetadata={() => setIsVideoLoading(false)}
+              onLoadedMetadata={() => {
+                setIsVideoLoading(false);
+                if (displayedPhoto.isLivePhoto) setImageLoadState('loaded');
+              }}
               onCanPlay={(event) => {
                 setIsVideoLoading(false);
                 playVideo(event.currentTarget);
@@ -992,8 +1017,11 @@ export default function FullscreenLightbox({
                 setIsVideoPlaying(true);
               }}
               onPause={() => setIsVideoPlaying(false)}
-              onEnded={handleVideoEnded}
-              onError={() => setIsVideoLoading(false)}
+              onEnded={displayedPhoto.isLivePhoto ? undefined : handleVideoEnded}
+              onError={() => {
+                setIsVideoLoading(false);
+                if (displayedPhoto.isLivePhoto) setImageLoadState('error');
+              }}
             />
             {isVideoLoading && (
               <div
