@@ -16,11 +16,16 @@ This document describes how to set up Cloudflare Tunnel to expose the on-prem im
 # macOS
 brew install cloudflared
 
-# Linux
-wget https://github.com/cloudflare/cloudflared/releases/latest/download/cloudflared-linux-amd64
-chmod +x cloudflared-linux-amd64
-sudo mv cloudflared-linux-amd64 /usr/local/bin/cloudflared
+# Debian or Ubuntu Linux (downloads the latest release for this CPU architecture)
+curl -fL "https://github.com/cloudflare/cloudflared/releases/latest/download/cloudflared-linux-$(dpkg --print-architecture).deb" -o cloudflared.deb
+sudo dpkg -i cloudflared.deb
+rm cloudflared.deb
+
+# Confirm the installed version
+cloudflared --version
 ```
+
+To update an existing installation, use `brew upgrade cloudflared` on macOS or rerun the Linux commands above. The download URL follows Cloudflare's latest release, so it does not require a version number to be updated here.
 
 ### 2. Authenticate Cloudflared
 
