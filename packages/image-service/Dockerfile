@@ -1,4 +1,4 @@
-FROM node:24-slim
+FROM node:26-slim
 
 WORKDIR /app
 
@@ -10,8 +10,8 @@ RUN apt-get update && apt-get install -y \
   curl \
   && rm -rf /var/lib/apt/lists/*
 
-# Install pnpm globally (version 9 to match lockfile version 9.0)
-RUN npm install -g pnpm@9
+# Install the pnpm version used to generate the lockfile.
+RUN npm install -g pnpm@11.17.0
 
 # Copy root package files for monorepo setup
 COPY package.json pnpm-lock.yaml pnpm-workspace.yaml tsconfig.json ./
@@ -73,6 +73,16 @@ RUN echo "Building image-service package..." && \
   ls -la /app/packages/image-service/dist/
 
 EXPOSE 8081
+
+# The production service runs Node directly and does not need package-manager tooling.
+RUN rm -rf /usr/local/lib/node_modules/corepack \
+  /usr/local/lib/node_modules/npm \
+  /usr/local/lib/node_modules/pnpm \
+  /usr/local/bin/corepack \
+  /usr/local/bin/npm \
+  /usr/local/bin/npx \
+  /usr/local/bin/pnpm \
+  /usr/local/bin/pnpx
 
 WORKDIR /app/packages/image-service
 CMD ["node", "dist/index.js"]

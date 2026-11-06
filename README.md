@@ -54,8 +54,8 @@ See [CDN vs image service](docs/cdn-vs-image-service.md) and [Cloudflare setup](
 
 ### Prerequisites
 
-- Node.js 20+ (Node.js 24 LTS recommended) ([Download](https://nodejs.org/))
-- pnpm 8+ (Installation instructions below)
+- Node.js 26+ (Node.js 26 LTS recommended) ([Download](https://nodejs.org/))
+- pnpm 11+ (Installation instructions below)
 - PostgreSQL database (or compatible service like Supabase)
 - **Optional**: Docker & Docker Compose (only if you prefer running image service in Docker)
 
