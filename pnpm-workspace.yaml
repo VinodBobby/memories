@@ -3,6 +3,7 @@ packages:
 
 allowBuilds:
   esbuild: true
+  unrs-resolver: true
 
 overrides:
   '@memories/app>eslint': 9.39.2
